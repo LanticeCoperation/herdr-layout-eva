@@ -4,6 +4,7 @@
 # Finds each agent below its terminal's shell in the Windows process table (a fish.exe
 # nests several fish.exe, so pgrep-style single levels don't reach it), then returns the raw
 # lines sync.js parses: usage lines, compaction lines, settings. Nothing is parsed here.
+# Antigravity isn't found by pid: by its folder's conversation (see Agy below).
 # Reads only token counts, session ids, compaction markers and sizes. Nothing leaves the machine.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -198,11 +199,42 @@ function Codex($t, $pids) {
   return $null
 }
 
+# Antigravity (agy) remembers each folder's last conversation in cache\last_conversations.json and,
+# while a CLI has a conversation open, holds presence\<id>.lock. The folder's id, if its lock is held,
+# is the agent's; its transcript.jsonl has one line per model call with the token counts.
+# (Two agy in one folder share the folder's id: both show that conversation.)
+function Agy($t) {
+  $root = Join-Path $home_ '.gemini\antigravity-cli'
+  $map = Join-Path $root 'cache\last_conversations.json'
+  if (-not $t.cwd -or -not (Test-Path -LiteralPath $map)) { return $null }
+  $want = NormPath $t.cwd
+  $id = $null
+  try {
+    $j = [IO.File]::ReadAllText($map) | ConvertFrom-Json
+    foreach ($prop in $j.PSObject.Properties) { if ((NormPath $prop.Name) -eq $want) { $id = "$($prop.Value)"; break } }
+  } catch { return $null }
+  if ($id -notmatch '^[0-9a-f-]{36}$') { return $null }
+  # A lock nobody holds: that conversation was closed (a new one has no usage yet).
+  $lock = Join-Path $root "presence\$id.lock"
+  if (-not (Test-Path -LiteralPath $lock)) { return $null }
+  $held = $false
+  try { $fs = [IO.File]::Open($lock, 'Open', 'Read', 'None'); $fs.Dispose() } catch { $held = $true }
+  if (-not $held) { return $null }
+  $logs = Join-Path $root "brain\$id\.system_generated\logs"
+  foreach ($name in 'transcript.jsonl', 'transcript_full.jsonl') {
+    $file = Join-Path $logs $name
+    if (-not (Test-Path -LiteralPath $file)) { continue }
+    $usage = Tail $file '"input_tokens"' 3
+    if ($usage) { return @{ usage = $usage } }
+  }
+  return $null
+}
+
 $result = @{}
 foreach ($t in $terminals) {
   try {
     $pids = if ($t.pid -gt 0 -and $table.ContainsKey($t.pid)) { Below $t.pid } else { @() }
-    $r = switch ($t.key) { 'claude' { Claude $pids $t.title } 'codex' { Codex $t $pids } }
+    $r = switch ($t.key) { 'claude' { Claude $pids $t.title } 'codex' { Codex $t $pids } 'antigravity' { Agy $t } }
     if ($r) { $r.kind = $t.key; $result[$t.address] = $r }
   } catch { }   # one unreadable agent must not hide the others
 }
