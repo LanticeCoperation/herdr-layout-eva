@@ -212,6 +212,17 @@
               "watch": true
             }
           }
+        },
+        {
+          "id": "eva-sfx",
+          "type": "block",
+          "size": {
+            "px": 0
+          },
+          "content": {
+            "mod": "eva-sfx",
+            "props": {}
+          }
         }
       ]
     }
