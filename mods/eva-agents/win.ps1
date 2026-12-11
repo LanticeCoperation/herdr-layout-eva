@@ -1,5 +1,5 @@
 # SYNC RATE reader for Windows: one PowerShell run per poll, one JSON object on stdout.
-#   win.ps1 T|<address>|<shell pid>|<program key>|<folder> ...   one per local agent terminal
+#   win.ps1 T|<address>|<shell pid>|<program key>|<folder>|<title, URI-encoded> ...   one per local agent terminal
 #           S|<transcript path>|<bytes already counted> ...      what the last poll saw
 # Finds each agent below its terminal's shell in the Windows process table (a fish.exe
 # nests several fish.exe, so pgrep-style single levels don't reach it), then returns the raw
@@ -73,7 +73,12 @@ function Tail([string]$file, [string]$needle, [int]$keep) {
 $terminals = @(); $seen = @{}
 foreach ($a in $args) {
   $p = "$a".Split('|')
-  if ($p[0] -eq 'T') { $terminals += , @{ address = $p[1]; pid = [int]$p[2]; key = $p[3]; cwd = $p[4] } }
+  if ($p[0] -eq 'T') {
+    $p = "$a".Split('|', 6)
+    $title = if ($p.Count -gt 5 -and $p[5]) { [Uri]::UnescapeDataString($p[5]) } else { '' }
+    $tpid = 0; [void][int]::TryParse("$($p[2])", [ref]$tpid)
+    $terminals += , @{ address = $p[1]; pid = $tpid; key = $p[3]; cwd = $p[4]; title = $title }
+  }
   elseif ($p[0] -eq 'S') { $seen[$p[1]] = [long]$p[2] }
 }
 
@@ -102,17 +107,58 @@ function Settings {
   return $script:settings
 }
 
-function Claude($pids) {
+# procStart (undocumented) is the writer's creation time: a mismatch is a file left by an earlier process with this pid.
+function Alive($session, [int]$id) {
+  if (-not $table.ContainsKey($id)) { return $false }
+  $born = $table[$id].CreationDate
+  return -not ($born -and "$($session.procStart)" -match '^\d{18}$' -and [Math]::Abs([long]$session.procStart - $born.ToFileTimeUtc()) -gt 1e7)
+}
+
+function TranscriptOf($session) {
+  $folder = $session.cwd -replace '[^A-Za-z0-9]', '-'
+  $file = Join-Path $home_ ".claude\projects\$folder\$($session.sessionId).jsonl"
+  if (Test-Path -LiteralPath $file) { return $file }
+  # A daemon job records its transcript in its state file.
+  if ($session.jobId) {
+    $sf = Join-Path $home_ ".claude\jobs\$($session.jobId)\state.json"
+    if (Test-Path -LiteralPath $sf) {
+      $path = ([IO.File]::ReadAllText($sf) | ConvertFrom-Json).linkScanPath
+      if ($path -and (Test-Path -LiteralPath $path)) { return $path }
+    }
+  }
+  return $null
+}
+
+# Claude Code's daemon runs sessions as background jobs: the terminal holds only a client, and
+# the session file carries the daemon worker's pid. The terminal's title is the session's name,
+# so a live session whose name is exactly that title, and only one, is the agent's.
+function ClaudeByTitle([string]$title) {
+  if (-not $title) { return $null }
+  $dir = Join-Path $home_ '.claude\sessions'
+  if (-not (Test-Path -LiteralPath $dir)) { return $null }
+  $hits = @()
+  foreach ($f in (Get-ChildItem -LiteralPath $dir -File -Filter '*.json')) {
+    try { $s = [IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json } catch { continue }
+    if ("$($s.name)" -ne $title -or -not $s.pid -or -not (Alive $s ([int]$s.pid))) { continue }
+    $hits += , $s
+  }
+  if ($hits.Count -ne 1) { return $null }
+  return $hits[0]
+}
+
+function Claude($pids, [string]$title) {
+  $sessions = @()
   foreach ($id in $pids) {
     $sf = Join-Path $home_ ".claude\sessions\$id.json"
     if (-not (Test-Path -LiteralPath $sf)) { continue }
     $session = [IO.File]::ReadAllText($sf) | ConvertFrom-Json
-    # procStart (undocumented) is the writer's creation time: a mismatch is a file left by an earlier process with this pid.
-    $born = $table[[int]$id].CreationDate
-    if ($born -and "$($session.procStart)" -match '^\d{18}$' -and [Math]::Abs([long]$session.procStart - $born.ToFileTimeUtc()) -gt 1e7) { continue }
-    $folder = $session.cwd -replace '[^A-Za-z0-9]', '-'
-    $file = Join-Path $home_ ".claude\projects\$folder\$($session.sessionId).jsonl"
-    if (-not (Test-Path -LiteralPath $file)) { continue }
+    if (-not (Alive $session ([int]$id))) { continue }
+    $sessions += , $session
+  }
+  if (-not $sessions.Count) { $byTitle = ClaudeByTitle $title; if ($byTitle) { $sessions = @($byTitle) } }
+  foreach ($session in $sessions) {
+    $file = TranscriptOf $session
+    if (-not $file) { continue }
     $size = (Get-Item -LiteralPath $file).Length
     # Compactions: only the bytes appended since the last poll; a new or shrunken file whole.
     $from = 0; $compacts = $null
@@ -155,8 +201,8 @@ function Codex($t, $pids) {
 $result = @{}
 foreach ($t in $terminals) {
   try {
-    $pids = Below $t.pid
-    $r = switch ($t.key) { 'claude' { Claude $pids } 'codex' { Codex $t $pids } }
+    $pids = if ($t.pid -gt 0 -and $table.ContainsKey($t.pid)) { Below $t.pid } else { @() }
+    $r = switch ($t.key) { 'claude' { Claude $pids $t.title } 'codex' { Codex $t $pids } }
     if ($r) { $r.kind = $t.key; $result[$t.address] = $r }
   } catch { }   # one unreadable agent must not hide the others
 }

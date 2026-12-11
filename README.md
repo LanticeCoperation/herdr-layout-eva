@@ -2,7 +2,7 @@
 
 ![herdr-layout-eva: a late-90s command-center HUD for herdr-app](preview.png)
 
-A late-90s command-center HUD layout for [herdr-app](https://herdr.dev). It has purple cut-corner plates, orange for whatever is selected, heavy Mincho kanji titles and large seven-segment readouts. A command deck above the terminals holds live agent counts and an orange/purple signal field; click the field to hold it still. Beside it, 機体状態 HOST reads out the computer itself: CPU, memory, network, thermal state and power, including how many watts are going into the battery while it charges. Its top strip is a warning light: a thin red rule normally, solid red when an agent needs you. It also shows the layout version, orange with the newer one beside it once a new release is out. Red is kept for warnings only. Terminals are about 80% opaque, so the topo map shows faintly behind them. Agents show up as HUD cards with a **SYNC RATE**, the percent of their context window still free. Claude Code cards also show 圧縮, how many times the session has compacted, 記録, its transcript size, and the session's Claude Code version, orange when the installed `claude` is newer and the session needs a restart to pick it up. A new agent opens with a full-window 作戦開始 card, and switching space or agent flashes a 区画移行 / 接続切替 card at the top. A blocked agent turns into a blinking hazard frame. Notifications come up with a kanji plate: 警告 when an agent needs you, 通報 when one finished.
+A late-90s command-center HUD layout for [herdr-app](https://herdr.dev). It has purple cut-corner plates, orange for whatever is selected, heavy Mincho kanji titles and large seven-segment readouts. A command deck above the terminals holds live agent counts and an orange/purple signal field; click the field to hold it still. Beside it, 機体状態 HOST reads out the computer itself: CPU, memory, network, thermal state and power, including how many watts are going into the battery while it charges. Its top strip is a warning light: a thin red rule normally, solid red when an agent needs you. It also shows the layout version, orange with the newer one beside it once a new release is out. Red is kept for warnings only. Terminals are about 80% opaque, so the topo map shows faintly behind them. Agents show up as HUD cards with **使用率 CONTEXT**, the percent of their context window already used. Claude Code cards also show 圧縮, how many times the session has compacted, 記録, its transcript size, and the session's Claude Code version, orange when the installed `claude` is newer and the session needs a restart to pick it up. A new agent opens with a full-window 作戦開始 card, and switching space or agent flashes a 区画移行 / 接続切替 card at the top. A blocked agent turns into a blinking hazard frame. Notifications come up with a kanji plate: 警告 when an agent needs you, 通報 when one finished.
 
 ![EVA HUD](screenshot.png)
 
@@ -19,7 +19,7 @@ All art is original vector work. It recreates a mood (colors, type, shapes), not
 - `mods/`: the eleven mods the layout draws with. Eight are cloned from Herdr's shipped mods, with behavior unchanged and only the look replaced; `eva-launch`, `eva-toast` and `eva-switch` are new.
   - `eva-chrome`: the command deck with its agent counts, native animated signal field (`command.js`) and 機体状態 HOST panel (`machine.js`, with `host.ps1` on Windows), the daily update check (`update.js`, with the installed version in `version.js`), sidebar brand row and local clock. It also holds `wallpaper.png`.
   - `eva-spaces`: 作業区画 SPACES, with branch, ahead/behind and a status label.
-  - `eva-agents`: 稼働体 AGENTS cards, with the SYNC RATE gauge (`sync.js`, with `win.ps1` on Windows). The readout uses the Digital-7 Mono font in `fonts/`, by Sizenko Alexander of [Style-7](http://www.styleseven.com), freeware for non-commercial use. Beside it sits a subset of Shippori Mincho by the [Shippori Mincho Project Authors](https://github.com/fontdasu/ShipporiMincho) (SIL OFL, with `OFL.txt`), which the titles use on every system but macOS.
+  - `eva-agents`: 稼働体 AGENTS cards, with the CONTEXT gauge (`sync.js`, with `win.ps1` on Windows). The readout uses the Digital-7 Mono font in `fonts/`, by Sizenko Alexander of [Style-7](http://www.styleseven.com), freeware for non-commercial use. Beside it sits a subset of Shippori Mincho by the [Shippori Mincho Project Authors](https://github.com/fontdasu/ShipporiMincho) (SIL OFL, with `OFL.txt`), which the titles use on every system but macOS.
   - `eva-tabs`: the tab bar.
   - `eva-pane`: the slanted pane header.
   - `eva-status`: the status bar, with the agent count, NEEDS YOU and the MOTION toggle. MOTION off stills every animation: the signal field and the warning blink.
@@ -32,7 +32,7 @@ All art is original vector work. It recreates a mood (colors, type, shapes), not
 
 - herdr-app 0.1.16 or newer. `eva-spaces` stops folder watches with 0.1.16's `cancel()`, and `eva-toast` needs 0.1.15's layout `toast` field. A pane name given with Rename shows in the pane header from 0.1.17. The mods are clones of Herdr's shipped mods, so a later Herdr may need its changes merged in.
 - macOS, or Windows 11 (the Windows paths were written and tried there only, from PowerShell and fish (Cygwin) terminals). The titles use Hiragino Mincho ProN on macOS and the bundled Shippori Mincho everywhere else. Windows support is community-maintained; it isn't tested by the author.
-- For SYNC RATE on macOS: `sqlite3` and `jq` on PATH (both ship with macOS). On Windows: Windows PowerShell 5.1, which ships with Windows.
+- For CONTEXT on macOS: `sqlite3` and `jq` on PATH (both ship with macOS). On Windows: Windows PowerShell 5.1, which ships with Windows.
 
 ## Install
 
@@ -63,7 +63,7 @@ It copies the new mods and theme over yours, and asks before replacing a `layout
 
 `eva-spaces` runs `git` in each space's folder and `hc machine ls`, as the shipped spaces list does.
 
-For SYNC RATE, `eva-agents` does the following every 15 seconds for each local agent:
+For CONTEXT, `eva-agents` does the following every 15 seconds for each local agent:
 
 - It runs `pgrep`, `ps`, `lsof`, `grep`, `tail`, `sqlite3` (read-only) and `jq` to find the agent's session.
 - **Claude Code:** it reads `~/.claude/sessions/<pid>.json` (including the session's version), the last few MB of that session's transcript under `~/.claude/projects/`, and `~/.claude/settings.json`. For 圧縮 and 記録 it takes the transcript's size and scans the bytes appended since the last poll for compaction markers. The first poll after Herdr starts greps each transcript once in full, which takes about 40 seconds for a 4.6 GB one. If that scan fails, the card shows `圧縮 --` instead of retrying every poll.
@@ -75,6 +75,8 @@ For SYNC RATE, `eva-agents` does the following every 15 seconds for each local a
 On Windows, `eva-agents` does this instead, every 20 seconds, in one `powershell` run (`win.ps1`):
 
 - It lists the running processes (`Get-CimInstance Win32_Process`: names, command lines and start times) to find each agent below its terminal's shell. It needs no `sqlite3` or `jq`.
+- It runs `hc get <terminal> --json` for each agent terminal, for its shell pid and title (Herdr 0.1.21 gives mods no pid).
+- **Claude Code daemon sessions** (background jobs, where the terminal holds only a client): it reads every `~/.claude/sessions/*.json` and takes the one live session whose name equals the terminal's title; none or several shows `--.-`. If the transcript isn't under the session's folder, it reads `linkScanPath` from `~/.claude/jobs/<job id>/state.json`.
 - **Claude Code:** it reads the same files as above. For 圧縮 it scans only the bytes appended since the last poll; a transcript already over 2 GB when first read gets no compaction count, and its card shows `圧縮 --`.
 - **Codex:** it reads the newest rollout under `~/.codex/sessions/` for the agent's folder, or the one named by `resume <id>`, looking only at the 40 most recently written.
 - OpenCode isn't read.
@@ -89,9 +91,9 @@ The only network call is the update check: once a day `eva-chrome` asks `api.git
 
 - 機体状態 HOST shows when the command deck is at least 1400 px wide. It shows thermal throttling, not °C: Apple Silicon has no temperature reading without `sudo`. On battery, the power row becomes a 活動限界 countdown from macOS's estimate, red under 20%. While charging, it shows the watts going into the battery; the number disappears while macOS briefly pauses charging. The countdown reads 計測中 until macOS has an estimate, which can take a minute or two after unplugging.
 - On Windows, 冷却 THERM is the CPU's current speed limit against its top speed (`THROTTLED n%` below 100%), not a temperature. Windows has no memory-pressure level, so memory goes red from 90% used. On battery the countdown is Windows's own estimate. There are no charging watts.
-- SYNC RATE for Claude Code measures against 1M tokens. For a smaller budget, set `autoCompactWindow` in `~/.claude/settings.json` (or per model under `modelSettings`); note that Claude Code then also auto-compacts at that size. A non-number such as `"auto"` counts as unset.
-- SYNC RATE covers local Claude Code, Codex and OpenCode agents. Others, and agents on other machines, show `---.-`. On Windows it covers Claude Code and Codex only, and agents running inside WSL are untested.
-- A fresh OpenCode shows `---.-` until its first reply.
+- CONTEXT for Claude Code measures against 1M tokens. For a smaller budget, set `autoCompactWindow` in `~/.claude/settings.json` (or per model under `modelSettings`); note that Claude Code then also auto-compacts at that size. A non-number such as `"auto"` counts as unset.
+- CONTEXT covers local Claude Code, Codex and OpenCode agents. Others, and agents on other machines, show `--.-`. On Windows, a Claude Code daemon session shows `--.-` until it is named (its terminal title must match its session name). On Windows it covers Claude Code and Codex only, and agents running inside WSL are untested.
+- A fresh OpenCode shows `--.-` until its first reply.
 - Two OpenCode agents, or two fresh Codex agents, in the same folder show the same rate.
 - `T+4m` on a card is the time since the agent's state last changed. On the first run every agent is stamped "now".
 - Status labels show only while an agent is working, done or blocked. Idle agents read `待機` on cards and space rows.
