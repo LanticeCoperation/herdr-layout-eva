@@ -11,8 +11,10 @@
 // the installed CLI.
 // Nothing leaves the machine.
 //
-// Windows: one PowerShell run of win.ps1 per poll does the same reads (Claude Code and Codex;
-// Codex via its rollout files, no sqlite3; OpenCode isn't read) and hands back the raw lines,
+// Windows: one PowerShell run of win.ps1 per poll does the same reads (Claude Code, Codex and
+// Antigravity; Codex via its rollout files, no sqlite3; Antigravity via
+// ~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript.jsonl;
+// OpenCode isn't read) and hands back the raw lines,
 // which the parsers below turn into a rate. Windows pids, so a fish.exe that nests more fish.exe
 // still leads to its agent.
 
@@ -21,9 +23,14 @@ import { terminals, exec, hc, home, readTextFile, window, appHome } from "herdr"
 const POLL = 15000;
 // A PowerShell run costs 1-2 s.
 const WINDOWS_POLL = 20000;
-const WINDOWS_READERS = new Set(["claude", "codex"]);
+const WINDOWS_READERS = new Set(["claude", "codex", "antigravity", "agy"]);
+// Antigravity (agy) reports as "antigravity"; win.ps1 knows it by that one key.
+const AGY_KEYS = new Set(["antigravity", "agy"]);
 const isWindows = () => window()?.platform === "windows";
 const CLAUDE_WINDOW = 1000000;
+// Antigravity keeps the window only in its protobuf conversation db (512000 for every model seen,
+// gemini-4-neon-high and gemini-4-hydrogen-tiered-high, 2026-12-11); its transcript has none.
+const AGY_WINDOW = 512000;
 const rates = new Map();
 const stats = new Map();
 const versions = new Map();
@@ -72,6 +79,22 @@ export function codexRate(text) {
     .at(-1)?.payload.info;
   if (!info) return null;
   return left(info.last_token_usage.input_tokens, info.model_context_window);
+}
+
+// Antigravity's transcript.jsonl: one PLANNER_RESPONSE line per model call. input_tokens is only the
+// uncached part; cache_read_tokens is the rest (it equals the previous call's total).
+export function agyRate(text, window = AGY_WINDOW) {
+  const last = rows(text)
+    .filter(
+      (r) =>
+        r.type === "PLANNER_RESPONSE" &&
+        r.source === "MODEL" &&
+        typeof r.input_tokens === "number",
+    )
+    .at(-1);
+  if (!last) return null;
+  const rate = left(last.input_tokens + (last.cache_read_tokens ?? 0), window);
+  return Number.isFinite(rate) ? rate : null;
 }
 
 export function opencodeRate(tokens, window) {
@@ -383,6 +406,7 @@ export function agentVersion(address) {
 // the count stands; with `from` at 0 the file was too big to scan, so there is no count.
 export function windowsReading(r, seen) {
   if (r.kind === "codex") return { rate: codexRate(r.usage ?? ""), counts: null };
+  if (r.kind === "antigravity") return { rate: agyRate(r.usage ?? ""), counts: null };
   let compacts;
   if (seen?.compacts === null) compacts = null; // too big once: no count
   else if (r.compacts == null) compacts = r.from ? seen.compacts : null;
@@ -412,7 +436,8 @@ async function pollWindows(live) {
       const pid = t.pid ?? info.pid ?? "";
       const cwd = t.foreground?.cwd ?? info.foreground?.cwd ?? t.cwd ?? info.cwd ?? "";
       const title = encodeURIComponent(info.title ?? t.title ?? "");
-      return `T|${t.address}|${pid}|${t.program.key}|${cwd}|${title}`;
+      const key = AGY_KEYS.has(t.program.key) ? "antigravity" : t.program.key;
+      return `T|${t.address}|${pid}|${key}|${cwd}|${title}`;
     }),
     ...[...scans].map(([file, v]) => `S|${file}|${v.size}`),
   ];
