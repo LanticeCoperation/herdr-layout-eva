@@ -1,4 +1,4 @@
-// SYNC RATE: the percent of an agent's context window still free, read from
+// Context: the percent of an agent's context window still free (the card shows 100 minus it), read from
 // its own session files every 15 s. Local Claude Code, Codex and OpenCode; any
 // other agent (or one it can't read) has no rate (null).
 // Adapted from FunnyQ/herdr-layout-p5's sp-context.js.
@@ -16,7 +16,7 @@
 // which the parsers below turn into a rate. Windows pids, so a fish.exe that nests more fish.exe
 // still leads to its agent.
 
-import { terminals, exec, home, readTextFile, window, appHome } from "herdr";
+import { terminals, exec, hc, home, readTextFile, window, appHome } from "herdr";
 
 const POLL = 15000;
 // A PowerShell run costs 1-2 s.
@@ -393,9 +393,27 @@ export function windowsReading(r, seen) {
   };
 }
 
+// Herdr 0.1.21's terminals() has no pid; herdr-core's own record has it, the program in front
+// and the title the agent set (Claude Code's daemon sessions are found by that title).
+async function coreInfo(address) {
+  try {
+    const r = await hc(["get", address, "--json"]);
+    return r.code === 0 ? JSON.parse(r.stdout) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function pollWindows(live) {
+  const infos = await Promise.all(live.map((t) => coreInfo(t.address)));
   const args = [
-    ...live.map((t) => `T|${t.address}|${t.pid}|${t.program.key}|${t.foreground?.cwd ?? t.cwd ?? ""}`),
+    ...live.map((t, i) => {
+      const info = infos[i] ?? {};
+      const pid = t.pid ?? info.pid ?? "";
+      const cwd = t.foreground?.cwd ?? info.foreground?.cwd ?? t.cwd ?? info.cwd ?? "";
+      const title = encodeURIComponent(info.title ?? t.title ?? "");
+      return `T|${t.address}|${pid}|${t.program.key}|${cwd}|${title}`;
+    }),
     ...[...scans].map(([file, v]) => `S|${file}|${v.size}`),
   ];
   const r = await exec(

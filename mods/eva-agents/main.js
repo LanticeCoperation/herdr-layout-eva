@@ -266,10 +266,12 @@ export default class Agents extends View {
     const blocked = a.status === "blocked";
     const status = STATES.includes(a.status) ? a.status : "idle";
     const shape = cut(w, h, { tr: 14, br: 14 });
-    const rate = syncRate(a.address);
-    const tone = rate == null ? C.dim : rate > 50 ? C.green : rate > 20 ? C.orange : C.red;
-    const value = rate == null ? "---.-" : rate.toFixed(1).padStart(5, "0");
-    const cells = rate == null ? 0 : Math.round(rate / 10);
+    // Context used: syncRate is the share of the window still free.
+    const free = syncRate(a.address);
+    const used = free == null ? null : 100 - free;
+    const tone = used == null ? C.dim : used < 50 ? C.green : used < 80 ? C.orange : C.red;
+    const value = used == null ? "--.-" : used.toFixed(1);
+    const cells = used == null ? 0 : Math.round(used / 10);
     const frame = blocked
       ? [...hazard(shape), div().absolute().top(5).left(5).w(w - 10).h(h - 10).child(fill(cut(w - 10, h - 10, { tr: 11, br: 11 }), "#120808"))]
       : [fill(shape, a.focused ? "#1c1230f0" : "#110c1acc"), stroke(shape, a.focused ? C.orange : "#6b3fa0aa", a.focused ? 1.5 : 1)];
@@ -293,7 +295,7 @@ export default class Agents extends View {
       .children(Array.from({ length: 10 }, (_, i) => div().flex_1().h_full()
         .when(i < cells, el => el.bg(tone))
         .when(i >= cells, el => el.border(1).border_color(tone + "55"))));
-    // Blocked, the number gives way to a blinking 警告; the gauge still shows the rate.
+    // Blocked, the number gives way to a blinking 警告; the gauge still shows the context used.
     const number = (size) => blocked
       ? blink(`warn-${a.address}`, h_flex().gap(6).items_end()
         .child(div().font_family(mincho()).font_weight(700).text_size(Math.round(size * 0.62)).line_height(1).text_color(C.red).child("警告"))
@@ -346,12 +348,12 @@ export default class Agents extends View {
           .child(this.tabs(status, col >= 400)))
         .child(div().flex_1())
         .when(above, el => el.child(h_flex().h(12).flex_none().gap(6).items_end()
-          .child(div().font_family(mincho()).font_weight(700).text_size(12).line_height(1).text_color(C.white).child("同調率"))
-          .child(div().text_size(8).font_weight(700).line_height(1).text_color(C.orange).child("SYNC RATE"))))
+          .child(div().font_family(mincho()).font_weight(700).text_size(12).line_height(1).text_color(C.white).child("使用率"))
+          .child(div().text_size(8).font_weight(700).line_height(1).text_color(C.orange).child("CONTEXT"))))
         .child(h_flex().h(above ? rh - 15 : rh).flex_none().gap(8).items_end().min_w(0)
           .when(label, el => el.child(v_flex().w(46).flex_none().pb(3).gap(3).line_height(1)
-            .child(div().font_family(mincho()).font_weight(700).text_size(12).text_color(C.white).child("同調率"))
-            .child(div().text_size(8).font_weight(700).text_color(C.orange).child("SYNC RATE"))))
+            .child(div().font_family(mincho()).font_weight(700).text_size(12).text_color(C.white).child("使用率"))
+            .child(div().text_size(8).font_weight(700).text_color(C.orange).child("CONTEXT"))))
           .child(h_flex().flex_1().min_w(0).justify_end().child(number(size))))
         .child(gauge));
   }

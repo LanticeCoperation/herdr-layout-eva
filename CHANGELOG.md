@@ -5,6 +5,14 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Agent cards show 使用率 CONTEXT, the percent of the context window already used, instead of SYNC RATE (the percent still free). The number has no leading zeros (`8.5%`, not `008.5`), and the colour turns orange from 50% used and red from 80%.
+
+### Fixed
+- On Windows, Claude Code cards show their context again instead of `---.-`: Herdr 0.1.21 gives mods no terminal pid, so it now comes from `hc get`, and Claude Code sessions that run as daemon background jobs are found by the terminal's title.
+
 ## [0.12.3] - 2026-12-05
 
 _tracks tag `v0.12.3`_
