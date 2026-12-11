@@ -113,6 +113,14 @@ export function countdown(deadline, now) {
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, "0")).join(":");
 }
 
+// Which supply the 外部 / 内部 plates light: null until the first reading. Low: under 20% on battery.
+export function powerSource(m) {
+  const battery = m?.battery;
+  if (!battery) return { source: null, low: false };
+  if (battery.external) return { source: "external", low: false };
+  return { source: "internal", low: battery.percent != null && battery.percent < 20 };
+}
+
 // Discharging: the deck redraws every second so the countdown ticks.
 export const ticking = () => state?.battery?.external === false;
 

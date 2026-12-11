@@ -18,6 +18,7 @@ import {
   startMachine,
   machine,
   SEP,
+  powerSource,
 } from "../mods/eva-chrome/machine.js";
 
 const herdr = vi.hoisted(() => ({}));
@@ -328,5 +329,22 @@ describe("startMachine", () => {
     expect(commands).toEqual(["sh", "powershell"]);
     expect(waits).toEqual([5000, 8000]);
     expect(machine().memory).toEqual({ used: 75, pressure: "normal" });
+  });
+});
+
+describe("powerSource", () => {
+  const m = (battery) => ({ battery });
+  it("還沒讀到資料時兩塊牌都不亮", () => {
+    expect(powerSource(null)).toEqual({ source: null, low: false });
+  });
+  it("沒有電池（桌機）算外部電源", () => {
+    expect(powerSource(m({ percent: null, external: true, remaining: null }))).toEqual({ source: "external", low: false });
+  });
+  it("插電中是外部電源，電量低也不算 low", () => {
+    expect(powerSource(m({ percent: 10, external: true, remaining: null }))).toEqual({ source: "external", low: false });
+  });
+  it("用電池是內部電源，20% 以下為 low", () => {
+    expect(powerSource(m({ percent: 20, external: false, remaining: 90 }))).toEqual({ source: "internal", low: false });
+    expect(powerSource(m({ percent: 19, external: false, remaining: 30 }))).toEqual({ source: "internal", low: true });
   });
 });

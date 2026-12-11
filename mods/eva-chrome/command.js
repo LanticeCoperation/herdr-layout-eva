@@ -2,7 +2,7 @@ import { div, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, spaces, shared, setShared, run } from "herdr";
 import { C, mincho, MONO, line, motion, fill, cut, unzoom } from "./eva.js";
-import { machine, formatBytes, countdown } from "./machine.js";
+import { machine, formatBytes, countdown, powerSource } from "./machine.js";
 import { updateLabel } from "./update.js";
 
 // Hundredths for the 活動限界 clock: one lap a second, run natively by frames().
@@ -73,29 +73,35 @@ function host(m) {
     return [digits(text.slice(0, -1), value == null ? C.dim : C.green), unit(text.slice(-1))];
   };
   const battery = m?.battery;
-  const power = !battery || battery.external
-    ? battery?.percent == null
-      ? row("電源", "AC", unit("外部電源 / EXTERNAL", C.green))
-      : m.charge == null
-        ? meter("電源", "AC", battery.percent, false)
-        : row("電源", "AC", gauge(battery.percent, C.green), digits(pct(battery.percent), C.green), unit("%"),
-          digits(String(Math.round(m.charge)), C.green), unit("W"))
-    : (() => {
-      // On internal power the row grows into the 活動限界 clock: seconds from render, hundredths native.
-      const tone = battery.percent < 20 ? C.red : C.green;
-      const clock = m.deadline == null
-        ? div().font_family(mincho()).text_size(12).text_color(C.muted).child("計測中")
-        : h_flex().items_end().gap(1)
-          .child(div().font_family("Digital-7 Mono").text_size(23).line_height(1).text_color(tone).child(countdown(m.deadline, Date.now())))
-          .child(div().id("countdown-centi").font_family("Digital-7 Mono").text_size(13).line_height(1).text_color(tone).frames(CENTI, 20));
-      return h_flex().h(33).gap(8).items_center()
-        .child(div().w(28).flex_none().font_family(mincho()).font_weight(700).text_size(12).text_color(C.white).child("電源"))
-        .child(v_flex().flex_1().gap(0)
-          .child(h_flex().gap(6).items_center()
-            .child(div().font_family(mincho()).font_weight(700).text_size(10).text_color(tone).child("活動限界"))
-            .child(unit(`内部電源 BATT ${battery.percent}%`, tone)))
-          .child(clock));
-    })();
+  // 外部 / 内部 plates: the lit one is the supply in use (orange, red under 20% on battery);
+  // on battery it carries hazard stripes. The row is two lines in every state, so the panel holds still.
+  const { source, low } = powerSource(m);
+  const plate = (kanji, on) => {
+    const tone = !on ? C.dim : low ? C.red : C.orange;
+    return h_flex().w(36).h(15).flex_none().border(1).border_color(on ? tone : C.dim + "88")
+      .child(div().flex_1().flex().items_center().justify_center().font_family(mincho()).font_weight(700).text_size(10).line_height(1).text_color(tone).child(kanji))
+      .when(on && kanji === "内部", el => el.child(div().relative().w(7).h(13).flex_none().child(fill(cut(7, 13), Background.pattern_slash(tone, 2, 5)))));
+  };
+  const tone = low ? C.red : C.green;
+  const clock = m?.deadline == null
+    ? div().font_family(mincho()).text_size(12).text_color(C.muted).child("計測中")
+    : h_flex().items_end().gap(1)
+      .child(div().font_family("Digital-7 Mono").text_size(23).line_height(1).text_color(tone).child(countdown(m.deadline, Date.now())))
+      // Seconds from render, hundredths native.
+      .child(div().id("countdown-centi").font_family("Digital-7 Mono").text_size(13).line_height(1).text_color(tone).frames(CENTI, 20));
+  const title = (kanji, ...rest) => h_flex().gap(6).items_center()
+    .child(div().font_family(mincho()).font_weight(700).text_size(10).text_color(source === "internal" ? tone : C.white).child(kanji))
+    .children(rest);
+  const supply = source === "internal"
+    ? [title("活動限界", unit(`BATT ${battery.percent ?? "--"}%`, tone)), clock]
+    : [
+      m?.charge == null ? title("主電源", unit(source ? "MAIN SUPPLY" : "--")) : title("主電源", unit("CHARGING"), digits(String(Math.round(m.charge)), C.green), unit("W")),
+      ...(battery?.percent == null ? [] : [h_flex().gap(6).items_center().child(gauge(battery.percent, C.green)).child(digits(pct(battery.percent), C.green)).child(unit("%"))]),
+    ];
+  const power = h_flex().h(33).gap(8).items_center()
+    .child(div().w(28).flex_none().font_family(mincho()).font_weight(700).text_size(12).text_color(C.white).child("電源"))
+    .child(v_flex().flex_none().gap(3).child(plate("外部", source === "external")).child(plate("内部", source === "internal")))
+    .child(v_flex().flex_1().min_w(0).gap(1).justify_center().children(supply));
   const thermal = m?.thermal;
   return v_flex().w(244).h_full().flex_none().justify_center().gap(2).px(14).bg("#0f0a18").border_l(1).border_color(C.dim)
     .child(div().font_family(MONO).text_size(9).text_color(C.orange).child("機体状態 / HOST"))
