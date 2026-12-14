@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- On Windows, agent cards of local Claude Code and Antigravity agents show their task list as `任務 done/total` (orange while a task is in progress, green when all are done, `任務 --` when the session has none) and their sub-agents as `代理 running/total`. A big card of a working agent names the task in progress, or the running sub-agent, on a `▶` line. Claude Code's come from `~/.claude/tasks/<session>/` and the transcript's `subagents/*.meta.json`; Antigravity's from its last `update_steps` call and `brain/<id>/.system_generated/subagents/`.
+
 ### Changed
+- The records (`任務`, `代理`, `圧縮`, `記録`) sit on a line of their own under the tab name, which no longer gets cut to a few letters. The card grows by that line; the 使用率 number keeps its size.
 - Agent cards show 使用率 CONTEXT, the percent of the context window already used, instead of SYNC RATE (the percent still free). The number has no leading zeros (`8.5%`, not `008.5`), and the colour turns orange from 50% used and red from 80%.
 
 ### Fixed
