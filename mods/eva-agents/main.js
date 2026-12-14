@@ -6,10 +6,11 @@ import { agents, terminals, panes, focused, spaces, run, theme, shared, setShare
 // setBadge arrived in Herdr 0.1.16: a named import would fail to load on older versions.
 import * as herdr from "herdr";
 import { C, mincho, MONO, TONE, LABEL, cut, fill, stroke, line, hazard, blink, motion, unzoom } from "./eva.js";
-import { startSync, syncRate, transcriptStats, agentVersion, formatSize } from "./sync.js";
+import { startSync, syncRate, transcriptStats, agentVersion, formatSize, taskStats, helperStats } from "./sync.js";
 
 const DIGITAL = "Digital-7 Mono";
 const STATES = ["working", "done", "idle", "blocked"];
+const TASK_AGENTS = new Set(["claude", "antigravity", "agy"]);
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -261,7 +262,35 @@ export default class Agents extends View {
   card(t, a, { name, more, pic, machine, subs, fold, pin, when, now, idle }) {
     const w = Math.max(this.width - 22, 120);
     const big = a.focused || a.status === "working" || a.status === "blocked";
-    const h = big ? 152 : 112;
+    // The task list (Claude Code, Antigravity): its count in the records; on a big card of an agent
+    // at work, the task in progress on a line of its own. The card grows by that line, not the number.
+    const job = taskStats(a.address);
+    // Its own sub-agents (Agent tool, AGY invoke_subagent): running/total; the line names the task in
+    // progress, else the first running sub-agent (+ how many more run).
+    const crew = helperStats(a.address);
+    const atWork = big && (a.status === "working" || a.status === "blocked");
+    const helperLine = crew?.current ? crew.current + (crew.running > 1 ? `  +${crew.running - 1}` : "") : null;
+    const doing = atWork ? (job?.current ?? helperLine) : null;
+    // Claude Code only: compactions so far and the transcript's size, on every card
+    // (idle ones are the ones people look at). Muted, no gauge: when auto-compact fires isn't known.
+    const counts = transcriptStats(a.address);
+    const record = (kanji, text, color = C.muted) => h_flex().gap(4).items_end().line_height(1)
+      .child(div().font_family(mincho()).font_weight(700).text_size(10).text_color(C.muted).child(kanji))
+      .child(div().font_family(MONO).text_size(10).text_color(color).child(text));
+    // Where task lists are read (local Claude Code and Antigravity on Windows), no list shows as --.
+    const readsTasks = window()?.platform === "windows" && !a.address.includes("/") && TASK_AGENTS.has(a.program?.key);
+    const records = [
+      ...(job?.finished ? [record("任務", "DONE", C.green)]
+        : job ? [record("任務", `${job.done}/${job.total}`, job.done === job.total ? C.green : job.current ? C.orange : C.muted)]
+        : readsTasks ? [record("任務", "--")] : []),
+      ...(crew ? [record("代理", `${crew.running}/${crew.total}`, crew.running ? C.orange : C.green)] : []),
+      ...(counts ? [record("圧縮", counts.compacts == null ? "--" : String(counts.compacts).padStart(2, "0")), record("記録", formatSize(counts.bytes))] : []),
+    ];
+    // The records get a line of their own under the tab name, so neither squeezes the other.
+    const TASK_LINE = 17;
+    const RECORD_LINE = 14;
+    const extra = (doing ? TASK_LINE : 0) + (records.length ? RECORD_LINE : 0);
+    const h = (big ? 152 : 112) + extra;
     const inner = h - 22;
     const blocked = a.status === "blocked";
     const status = STATES.includes(a.status) ? a.status : "idle";
@@ -320,7 +349,7 @@ export default class Agents extends View {
       .children(frame);
     const g = big ? 9 : 6;
     const col = w - 36;
-    const rh = inner - 18 - 20 - 15 - g;
+    const rh = inner - 18 - 20 - 15 - g - extra;
     const fit = (label) => Math.floor((col - (label ? 54 : 0) - 17) / 2.5);
     const cap = Math.min(big ? 60 : 32, rh);
     // The label sits left of the number where that costs the number nothing;
@@ -328,13 +357,6 @@ export default class Agents extends View {
     const label = !blocked && fit(true) >= cap;
     const above = !blocked && !label && big;
     const size = Math.min(cap, fit(label), above ? rh - 15 : Infinity);
-    // Claude Code only: compactions so far and the transcript's size, on every card
-    // (idle ones are the ones people look at). Muted, no gauge: when auto-compact fires isn't known.
-    const counts = transcriptStats(a.address);
-    const record = (kanji, text) => h_flex().gap(4).items_end().line_height(1)
-      .child(div().font_family(mincho()).font_weight(700).text_size(9).text_color(C.muted).child(kanji))
-      .child(div().font_family(MONO).text_size(9).text_color(C.muted).child(text));
-    const records = counts && [record("圧縮", counts.compacts == null ? "--" : String(counts.compacts).padStart(2, "0")), record("記録", formatSize(counts.bytes))];
     // The session's CLI version beside T+, orange once the installed claude is newer (restart to update).
     const version = agentVersion(a.address);
     const tag = version && div().flex_none().font_family(MONO).text_size(10).line_height(1)
@@ -344,8 +366,11 @@ export default class Agents extends View {
         .child(title.when(Boolean(tag), el => el.child(tag)).child(corner))
         .child(h_flex().h(20).flex_none().gap(8).items_center().min_w(0)
           .child(detail).when(Boolean(machine), el => el.child(host))
-          .when(Boolean(records), el => el.child(h_flex().flex_none().gap(7).children(records ?? [])))
           .child(this.tabs(status, col >= 400)))
+        .when(records.length > 0, el => el.child(h_flex().h(RECORD_LINE - 3).flex_none().gap(10).items_end().children(records)))
+        .when(Boolean(doing), el => el.child(h_flex().h(TASK_LINE - 3).flex_none().gap(6).items_center().min_w(0)
+          .child(div().flex_none().text_size(8).line_height(1).text_color(C.orange).child("▶"))
+          .child(div().flex_1().min_w(0).truncate().text_size(10.5).line_height(1).text_color(C.text).child(doing))))
         .child(div().flex_1())
         .when(above, el => el.child(h_flex().h(12).flex_none().gap(6).items_end()
           .child(div().font_family(mincho()).font_weight(700).text_size(12).line_height(1).text_color(C.white).child("使用率"))

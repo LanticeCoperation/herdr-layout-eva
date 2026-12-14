@@ -17,6 +17,9 @@
 // OpenCode isn't read) and hands back the raw lines,
 // which the parsers below turn into a rate. Windows pids, so a fish.exe that nests more fish.exe
 // still leads to its agent.
+//
+// Task lists (Windows only): Claude Code's ~/.claude/tasks/<session id>/*.json (TaskCreate /
+// TaskUpdate) and Antigravity's last update_steps call, as { done, total, current } (taskStats).
 
 import { terminals, exec, hc, home, readTextFile, window, appHome } from "herdr";
 
@@ -34,6 +37,8 @@ const AGY_WINDOW = 512000;
 const rates = new Map();
 const stats = new Map();
 const versions = new Map();
+const tasks = new Map();
+const helpers = new Map();
 
 const rows = (text) =>
   text.split("\n").flatMap((line) => {
@@ -95,6 +100,97 @@ export function agyRate(text, window = AGY_WINDOW) {
   if (!last) return null;
   const rate = left(last.input_tokens + (last.cache_read_tokens ?? 0), window);
   return Number.isFinite(rate) ? rate : null;
+}
+
+// A task list -> { done, total, current }: current is the first task in progress (its activeForm
+// when it has one), null when none is. Statuses: Claude pending / in_progress / completed,
+// Antigravity pending / in_progress / done.
+export function taskSummary(list) {
+  if (!list?.length) return null;
+  const doneish = (s) => s === "completed" || s === "done";
+  const active = list.find((t) => t.status === "in_progress");
+  return {
+    done: list.filter((t) => doneish(t.status)).length,
+    total: list.length,
+    current: active ? (active.activeForm || active.subject || active.title || "").trim() || null : null,
+  };
+}
+
+// Claude Code: the raw texts of ~/.claude/tasks/<session id>/<id>.json, in id order.
+// PowerShell turns no files into {} or null and one file into a bare string, never [].
+export function claudeTasks(texts) {
+  const all = Array.isArray(texts) ? texts : typeof texts === "string" ? [texts] : [];
+  // win.ps1's mark for a folder whose finished list Claude Code already cleared: done, count unknown.
+  if (all.length === 1 && /^\{"finished":true\}$/.test(all[0])) return { done: 0, total: 0, current: null, finished: true };
+  const list = all.flatMap((text) => {
+    try {
+      const t = JSON.parse(text);
+      return t && t.id != null && t.status !== "deleted" ? [t] : [];
+    } catch {
+      return [];
+    }
+  });
+  list.sort((a, b) => Number(a.id) - Number(b.id) || String(a.id).localeCompare(String(b.id)));
+  return taskSummary(list);
+}
+
+// Antigravity: the last line holding an update_steps call, whose `steps` argument is itself JSON
+// text. A step left in progress when a request ended stays so, so a list older than the last user
+// input belongs to an earlier request: none then, until the agent writes a new one.
+export function agyTasks(stepsText, userText) {
+  const line = rows(stepsText ?? "").filter((r) => r.tool_calls?.some((c) => c.name === "update_steps")).at(-1);
+  if (!line) return null;
+  const user = rows(userText ?? "").filter((r) => r.type === "USER_INPUT").at(-1);
+  if (user && user.step_index > line.step_index) return null;
+  const call = line.tool_calls.filter((c) => c.name === "update_steps").at(-1);
+  try {
+    const steps = typeof call.args?.steps === "string" ? JSON.parse(call.args.steps) : call.args?.steps;
+    return Array.isArray(steps) ? taskSummary(steps.filter((s) => s && typeof s === "object")) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Sub-agents -> { running, total, current }: current is the first running one's description.
+// PowerShell hands back {} for none and a bare object for one.
+const items = (x) => (Array.isArray(x) ? x : x && typeof x === "object" && Object.keys(x).length ? [x] : []);
+const helperSummary = (list) => {
+  if (!list.length) return null;
+  const running = list.filter((h) => h.running);
+  return { running: running.length, total: list.length, current: running[0]?.name || null };
+};
+
+// Claude Code: meta.json gains "finished":true when the sub-agent ends. One never finished whose own
+// transcript went quiet for 30 minutes died with its session, so it doesn't count as running.
+const CLAUDE_QUIET = 1800;
+export function claudeHelpers(raw) {
+  return helperSummary(items(raw).flatMap((i) => {
+    try {
+      const m = JSON.parse(i.meta);
+      return [{ name: m.description || m.agentType || "", running: m.finished !== true && i.age >= 0 && i.age < CLAUDE_QUIET }];
+    } catch {
+      return [];
+    }
+  }));
+}
+
+// Antigravity: state stays ALIVE after the work, so a sub-agent is at work when its conversation was
+// written in the last 15 minutes and its last step isn't a finished reply (a model response, DONE,
+// with no tool calls). win.ps1 sends that last line only for recent ones.
+const AGY_QUIET = 900;
+export function agyHelpers(raw) {
+  return helperSummary(items(raw).flatMap((i) => {
+    try {
+      const s = JSON.parse(i.info);
+      let last = null;
+      try { last = i.last ? JSON.parse(i.last) : null; } catch {}
+      const replied = last?.type === "PLANNER_RESPONSE" && last.status === "DONE" && !last.tool_calls?.length;
+      const running = s.state !== "SUBAGENT_STATE_KILLED" && i.age >= 0 && i.age < AGY_QUIET && !replied;
+      return [{ name: s.subagentDescriptor?.role || s.subagentDescriptor?.typeName || "", running }];
+    } catch {
+      return [];
+    }
+  }));
 }
 
 export function opencodeRate(tokens, window) {
@@ -392,6 +488,12 @@ export const syncRate = (address) => rates.get(address) ?? null;
 /** A Claude Code agent's compaction count and transcript bytes, or null. */
 export const transcriptStats = (address) => stats.get(address) ?? null;
 
+/** The agent's task list as { done, total, current } (Claude Code and Antigravity on Windows), or null. */
+export const taskStats = (address) => tasks.get(address) ?? null;
+
+/** The agent's sub-agents as { running, total, current } (Claude Code and Antigravity on Windows), or null. */
+export const helperStats = (address) => helpers.get(address) ?? null;
+
 /** A Claude Code agent's version, and whether the installed CLI is newer; or null. */
 export function agentVersion(address) {
   const version = versions.get(address);
@@ -455,9 +557,31 @@ async function pollWindows(live) {
       rates.delete(t.address);
       stats.delete(t.address);
       versions.delete(t.address);
+      tasks.delete(t.address);
+      helpers.delete(t.address);
       continue;
     }
+    let crew = null;
+    try {
+      crew = raw.kind === "antigravity" ? agyHelpers(raw.helpers) : raw.kind === "claude" ? claudeHelpers(raw.helpers) : null;
+    } catch {}
+    crew ? helpers.set(t.address, crew) : helpers.delete(t.address);
     raw.version ? versions.set(t.address, raw.version) : versions.delete(t.address);
+    // Claude Code deletes a list's files the moment its last task completes (a poll rarely sees
+    // n/n): a list of the same transcript that vanished shows as all done until a new one starts.
+    // Antigravity's list goes with the next request.
+    // Only for the same session: after /clear the old list is gone for good.
+    // A task list that fails to read must never cost the agent its context rate.
+    let list = null;
+    try {
+      list = raw.kind === "antigravity" ? agyTasks(raw.steps, raw.user) : raw.kind === "claude" ? claudeTasks(raw.tasks) : null;
+    } catch {}
+    if (list) list.file = raw.file;
+    const before = tasks.get(t.address);
+    // Seen while it ran, the count stays (n/n); else the cleared folder's mark says only "done".
+    if ((!list || list.finished) && raw.kind === "claude" && before?.file === raw.file && before.total > 0)
+      list = { done: before.total, total: before.total, current: null, file: raw.file };
+    list ? tasks.set(t.address, list) : tasks.delete(t.address);
     const { rate, counts } = windowsReading(raw, scans.get(raw.file));
     rate == null ? rates.delete(t.address) : rates.set(t.address, rate);
     if (counts) {
@@ -493,7 +617,7 @@ async function poll() {
     }
   }
   const alive = new Set(live.map((t) => t.address));
-  for (const map of [rates, stats, versions])
+  for (const map of [rates, stats, versions, tasks, helpers])
     for (const address of map.keys())
       if (!alive.has(address)) map.delete(address);
 }

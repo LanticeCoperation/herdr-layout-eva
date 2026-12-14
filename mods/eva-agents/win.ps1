@@ -5,7 +5,9 @@
 # nests several fish.exe, so pgrep-style single levels don't reach it), then returns the raw
 # lines sync.js parses: usage lines, compaction lines, settings. Nothing is parsed here.
 # Antigravity isn't found by pid: by its folder's conversation (see Agy below).
-# Reads only token counts, session ids, compaction markers and sizes. Nothing leaves the machine.
+# Also returns each agent's task list: Claude Code's ~/.claude/tasks/<session id>/*.json, Antigravity's
+# last update_steps line and last user-input line (that line holds the person's message text).
+# Reads only token counts, session ids, compaction markers, sizes and task lists. Nothing leaves the machine.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $nl = [char]10
@@ -147,6 +149,77 @@ function ClaudeByTitle([string]$title) {
   return $hits[0]
 }
 
+# The session's task list (TaskCreate / TaskUpdate): one small <id>.json per task in
+# ~/.claude/tasks/<session id>/, status and activeForm included. Raw file texts; sync.js parses them.
+function ClaudeTasks([string]$id) {
+  if ($id -notmatch '^[0-9a-f-]{36}$') { return @() }
+  $dir = Join-Path $home_ ".claude\tasks\$id"
+  if (-not (Test-Path -LiteralPath $dir)) { return @() }
+  $out = @()
+  foreach ($f in (Get-ChildItem -LiteralPath $dir -File -Filter '*.json')) {
+    try { $out += , [IO.File]::ReadAllText($f.FullName) } catch { }   # one mid-write: the rest still count
+  }
+  # Claude Code deletes a list's files once all of it is done and keeps .highwatermark (the last id):
+  # a folder with only that had a list, and it finished.
+  if (-not $out.Count -and (Test-Path -LiteralPath (Join-Path $dir '.highwatermark'))) { $out = @('{"finished":true}') }
+  return , $out
+}
+
+# The last line of a file (its last 256 KB): '' when that holds no whole line.
+function LastLine([string]$file) {
+  $fs = OpenShared $file
+  try {
+    $n = [Math]::Min($fs.Length, 262144)
+    [void]$fs.Seek(-$n, 'End')
+    $buf = New-Object byte[] $n
+    $read = $fs.Read($buf, 0, $n)
+  } finally { $fs.Dispose() }
+  $text = [Text.Encoding]::UTF8.GetString($buf, 0, $read).TrimEnd()
+  $cut = $text.LastIndexOf($nl)
+  if ($cut -lt 0) { return $(if ($n -lt 262144) { $text } else { '' }) }
+  return $text.Substring($cut + 1)
+}
+
+$now = Get-Date
+function AgeOf([string]$file) {
+  if (-not (Test-Path -LiteralPath $file)) { return -1 }
+  return [int]($now - (Get-Item -LiteralPath $file).LastWriteTime).TotalSeconds
+}
+
+# Claude Code's sub-agents (Agent tool): <transcript without .jsonl>\subagents\agent-<id>.meta.json, which
+# gains "finished":true when the sub-agent ends, beside its own agent-<id>.jsonl. Raw meta texts and
+# how many seconds ago each one's jsonl was written.
+function ClaudeHelpers([string]$transcript) {
+  $dir = Join-Path ($transcript -replace '\.jsonl$', '') 'subagents'
+  if (-not (Test-Path -LiteralPath $dir)) { return @() }
+  $out = @()
+  foreach ($f in (Get-ChildItem -LiteralPath $dir -File -Filter '*.meta.json')) {
+    try { $meta = [IO.File]::ReadAllText($f.FullName) } catch { continue }
+    $out += , @{ meta = $meta; age = (AgeOf ($f.FullName -replace '\.meta\.json$', '.jsonl')) }
+  }
+  return , $out
+}
+
+# Antigravity's sub-agents: brain\<id>\.system_generated\subagents\<sub id>.json (state stays ALIVE after
+# the work is done), each with its own conversation in brain\<sub id>. The last line of a recently
+# written one says whether it is still at work.
+function AgyHelpers([string]$root, [string]$id) {
+  $dir = Join-Path $root "brain\$id\.system_generated\subagents"
+  if (-not (Test-Path -LiteralPath $dir)) { return @() }
+  $out = @()
+  foreach ($f in (Get-ChildItem -LiteralPath $dir -File -Filter '*.json')) {
+    try { $info = [IO.File]::ReadAllText($f.FullName); $sub = ($info | ConvertFrom-Json).conversationId } catch { continue }
+    $age = -1; $last = ''
+    if ("$sub" -match '^[0-9a-f-]{36}$') {
+      $log = Join-Path $root "brain\$sub\.system_generated\logs\transcript.jsonl"
+      $age = AgeOf $log
+      if ($age -ge 0 -and $age -lt 900) { try { $last = LastLine $log } catch { } }
+    }
+    $out += , @{ info = $info; age = $age; last = $last }
+  }
+  return , $out
+}
+
 function Claude($pids, [string]$title) {
   $sessions = @()
   foreach ($id in $pids) {
@@ -167,7 +240,7 @@ function Claude($pids, [string]$title) {
     # A first scan of a multi-gigabyte transcript would hold up every agent's poll: no count (null).
     $tooBig = $from -eq 0 -and $size -gt $BIG_TRANSCRIPT
     if (-not $tooBig -and ($size -ne $from -or $from -eq 0)) { $compacts = Scan $file $from '"subtype":"compact_boundary"' 100000 $false }
-    return @{ file = $file; size = $size; from = $from; compacts = $compacts; usage = (Tail $file '"usage"' 20); settings = (Settings); version = $session.version }
+    return @{ file = $file; size = $size; from = $from; compacts = $compacts; usage = (Tail $file '"usage"' 20); settings = (Settings); version = $session.version; tasks = (ClaudeTasks $session.sessionId); helpers = (ClaudeHelpers $file) }
   }
   return $null
 }
@@ -225,7 +298,9 @@ function Agy($t) {
     $file = Join-Path $logs $name
     if (-not (Test-Path -LiteralPath $file)) { continue }
     $usage = Tail $file '"input_tokens"' 3
-    if ($usage) { return @{ usage = $usage } }
+    # Its task list: every update_steps call carries the whole list, so the last one is it.
+    # The last user input says whether that list is from the request being worked on.
+    if ($usage) { return @{ usage = $usage; steps = (Tail $file '"name":"update_steps"' 1); user = (Tail $file '"type":"USER_INPUT"' 1); helpers = (AgyHelpers $root $id) } }
   }
   return $null
 }
@@ -238,4 +313,4 @@ foreach ($t in $terminals) {
     if ($r) { $r.kind = $t.key; $result[$t.address] = $r }
   } catch { }   # one unreadable agent must not hide the others
 }
-$result | ConvertTo-Json -Compress -Depth 4
+$result | ConvertTo-Json -Compress -Depth 6
