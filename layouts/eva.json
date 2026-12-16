@@ -182,6 +182,13 @@
                       "content": {
                         "mod": "eva-changes"
                       }
+                    },
+                    {
+                      "id": "plans",
+                      "type": "block",
+                      "content": {
+                        "mod": "eva-plans"
+                      }
                     }
                   ]
                 }
@@ -211,6 +218,19 @@
             "props": {
               "watch": true
             }
+          }
+        },
+        {
+          "id": "plans-watch",
+          "type": "block",
+          "content": {
+            "mod": "eva-plans",
+            "props": {
+              "watch": true
+            }
+          },
+          "size": {
+            "px": 0
           }
         },
         {
