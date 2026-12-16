@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A Plans panel (`eva-plans`, the `PLANS` button beside `CHANGES`) on Windows lists the dated plan files (`specs/YYYY-MM-DD-*.md` and the superpowers folders) of the project the focused agent works in, with their tasks. After a confirmation, `執行` starts a new Claude Code in a new tab with one task or the whole plan as its first message; `看內容` opens the plan beside the terminal. A new plan posts a toast that opens the panel.
 - On Windows, agent cards of local Claude Code and Antigravity agents show their task list as `任務 done/total` (orange while a task is in progress, green when all are done, `任務 --` when the session has none) and their sub-agents as `代理 running/total`. A big card of a working agent names the task in progress, or the running sub-agent, on a `▶` line. Claude Code's come from `~/.claude/tasks/<session>/` and the transcript's `subagents/*.meta.json`; Antigravity's from its last `update_steps` call and `brain/<id>/.system_generated/subagents/`.
 
 ### Changed
