@@ -1,3 +1,3 @@
 // The installed EVA layout's version. Bump it with every release tag (tests guard it),
 // or every install keeps announcing an update it already has.
-export const VERSION = "0.12.3";
+export const VERSION = "0.13.0";
