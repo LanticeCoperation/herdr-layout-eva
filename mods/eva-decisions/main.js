@@ -122,7 +122,7 @@ export default class Decisions extends View {
   read(cx) {
     cx.spawn(async (cx) => {
       this.text = await readTextFile(props().file).catch(() => null);
-      this.loaded = true;
+      this.loaded = (this.loaded ?? 0) + 1; // a new id below: a Markdown view keeps its first text
       cx.notify();
     });
   }
@@ -134,7 +134,7 @@ export default class Decisions extends View {
         .child(div().flex_1().min_w(0).truncate().child(file))
         .child(div().id("decision-reload").flex_none().cursor_pointer().text_color(C.orange).on_click((_e, cx) => this.read(cx)).child("重新讀取")))
       .child(v_flex().id("decision-reader-body").flex_1().min_h(0).overflow_y_scrollbar().p(16).text_size(14)
-        .child(this.text ? TextView.markdown("decision-md", this.text).raw_html(false).selectable(true)
+        .child(this.text ? TextView.markdown(`decision-md-${this.loaded}`, this.text).raw_html(false).selectable(true)
           : div().text_color(t.dim).child(this.loaded ? "讀不到這個檔案（可能已被刪除或搬走，或超過 1 MB）" : "讀取中…")));
   }
 
