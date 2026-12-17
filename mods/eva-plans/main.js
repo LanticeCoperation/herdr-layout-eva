@@ -61,7 +61,8 @@ export default class PlanList extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         await cx.sleep(TICK_MS);
-        if (window()?.visible === false) continue;
+        // No window yet just after a start: the platform is unknown until there is one.
+        if (!window()?.platform || window().visible === false) continue;
         try {
           const now = Date.now(), f = focused();
           const t = f?.terminal ?? terminal; // a mod pane has the keyboard: stay on the last terminal
@@ -71,7 +72,6 @@ export default class PlanList extends View {
             folders = t.includes("/") ? [] : await foldersOf(t);
           }
           if (t.includes("/")) { publish({ root: null, plans: [], error: "遠端機器上的計劃書目前不支援" }); continue; }
-          if (window()?.platform !== "windows") { publish({ root: null, plans: [], error: "計劃書清單目前只支援 Windows" }); continue; }
           const key = folders.join("|");
           if (key === scanned && !dirty && now - scannedAt < SCAN_MS) continue;
           if (dirty) await cx.sleep(600); // let a burst of writes settle

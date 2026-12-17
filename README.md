@@ -16,7 +16,7 @@ All art is original vector work. It recreates a mood (colors, type, shapes), not
 
 - `layouts/eva.json`: the layout, with `layouts/eva.png` as its preview in Settings → Look.
 - `themes/eva.json`: the theme. Near-black terminals with purple, orange and green ANSI colors. Herdr's own palette, picker and menus pick it up too.
-- `mods/`: the eleven mods the layout draws with. Eight are cloned from Herdr's shipped mods, with behavior unchanged and only the look replaced; `eva-launch`, `eva-toast` and `eva-switch` are new.
+- `mods/`: the thirteen mods the layout draws with. Eight are cloned from Herdr's shipped mods, with behavior unchanged and only the look replaced; `eva-launch`, `eva-toast`, `eva-switch`, `eva-plans` and `eva-sfx` are new.
   - `eva-chrome`: the command deck with its agent counts, native animated signal field (`command.js`) and 機体状態 HOST panel (`machine.js`, with `host.ps1` on Windows), the daily update check (`update.js`, with the installed version in `version.js`), sidebar brand row and local clock. It also holds `wallpaper.png`.
   - `eva-spaces`: 作業区画 SPACES, with branch, ahead/behind and a status label.
   - `eva-agents`: 稼働体 AGENTS cards, with the CONTEXT gauge (`sync.js`, with `win.ps1` on Windows). The readout uses the Digital-7 Mono font in `fonts/`, by Sizenko Alexander of [Style-7](http://www.styleseven.com), freeware for non-commercial use. Beside it sits a subset of Shippori Mincho by the [Shippori Mincho Project Authors](https://github.com/fontdasu/ShipporiMincho) (SIL OFL, with `OFL.txt`), which the titles use on every system but macOS.
@@ -24,6 +24,7 @@ All art is original vector work. It recreates a mood (colors, type, shapes), not
   - `eva-pane`: the slanted pane header.
   - `eva-status`: the status bar, with the agent count, NEEDS YOU and the MOTION toggle. MOTION off stills every animation: the signal field and the warning blink.
   - `eva-files`, `eva-changes`: the 資料 FILES and 変更 CHANGES panels.
+  - `eva-plans`: the 計画 PLANS panel. It lists the project's dated plan files (`specs/YYYY-MM-DD-*.md` and the superpowers folders) with their tasks, and after a confirmation starts a new Claude Code in a new tab on a task or a whole plan. Tried on Windows; finding plans is tested on Linux, and not yet tested on macOS.
   - `eva-launch`: the 作戦開始 card `eva-agents` opens over the window when a new agent starts. It shows for about 1.8 seconds, doesn't take the keyboard, and closes on click. MOTION off skips it.
   - `eva-toast`: notifications, picked by the layout's `"toast": "eva-toast"`. A cut-corner plate shows the level: 警告 (red, blinking) for errors and agents that need you, 注意 (red) for warnings, 完了 (green) for success, 通報 (purple) for everything else. Click one to run its action, such as going to the agent, and close it; its × closes it without the action.
   - `eva-switch`: a card near the top center that names where focus went when you switch space (区画移行) or move to another agent (接続切替): the space name, the agent's program, status and title, between two sliding hazard bands. It fades after about 1.4 seconds, and a click closes it early. It runs from a 0px block in the layout.
@@ -82,6 +83,8 @@ On Windows, `eva-agents` does this instead, every 20 seconds, in one `powershell
 - OpenCode isn't read.
 - It reads only token counts, session ids, compaction markers, file sizes and versions.
 - Every 10 minutes, while a Claude Code agent is open, it runs `cmd /c claude --version` to find the installed version.
+
+For 計画 PLANS, `eva-plans` runs `hc get` for the focused terminal every 10 seconds and looks for plan files with `sh` (`powershell` on Windows) at least every 30 seconds. It reads the plan files it lists, and runs `claude` only after you confirm.
 
 For 機体状態 HOST, the command deck runs `pmset`, `memory_pressure`, `sysctl`, `ps`, `route`, `netstat` and `ioreg` every 5 seconds, in one shell call. It reads only totals: CPU percent, memory pressure, interface byte counters, thermal throttling, battery state and charging power. On Windows it runs one `powershell` (`host.ps1`) every 8 seconds instead, which calls Win32 functions through a small C# class compiled with `Add-Type` (no WMI) and reads only totals: CPU times, memory, interface byte counters, battery state and the CPU's speed limit.
 

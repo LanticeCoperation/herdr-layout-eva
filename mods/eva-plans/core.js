@@ -1,6 +1,7 @@
 // Finding plans on disk and the state the copies share.
-import { exec, hc, home, readTextFile, shared, setShared, agents } from "herdr";
+import { exec, hc, home, readTextFile, shared, setShared, agents, settings, window } from "herdr";
 import { titleOf, tasksOf, baseName } from "./parse.js";
+import { SCAN_SH, parseScan } from "./scan.js";
 
 export const DATA = "eva-plans.data"; // { root, terminal, plans: [{ path, rel, title, mtime, tasks }], error }
 export const RUNS = "eva-plans.runs"; // { "<path>|<task id or *>": started at, ms }
@@ -28,7 +29,7 @@ export async function foldersOf(terminal) {
   return [...new Set([info.foreground?.cwd, info.cwd].filter(Boolean))];
 }
 
-// From each folder up to its drive (never the home folder or above it), the first one
+// Windows; scan.js does the same elsewhere. From each folder up to its drive (never the home folder or above it), the first one
 // with dated plans: specs/, docs/superpowers/{plans,specs}, docs/plans, plans.
 const SCAN = `
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -55,6 +56,12 @@ foreach ($start in $Starts) {
 `;
 
 export async function scan(folders) {
+  // With WSL active Herdr's terminals, folders and exec are the distribution's.
+  if (window()?.platform !== "windows" || settings()?.wsl) {
+    const r = await exec("sh", ["-c", SCAN_SH, "plans", ...folders], { timeout: 20000 });
+    if (r.code !== 0) throw new Error(r.stderr.trim() || "無法讀取計劃書資料夾");
+    return parseScan(r.stdout, LIMIT);
+  }
   const script = `$HomeDir = ${quote(home())}; $Starts = @(${folders.map(quote).join(",")})\n${SCAN}`;
   const r = await exec("powershell", ["-NoProfile", "-Command", script], { timeout: 20000 });
   if (r.code !== 0) throw new Error(r.stderr.trim() || "無法讀取計劃書資料夾");
