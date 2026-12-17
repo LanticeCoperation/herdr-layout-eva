@@ -11,14 +11,14 @@ const text = (t) => ({ type: "text", text: t });
 const img = { type: "image", source: { type: "base64", media_type: "image/png", data: PNG } };
 const result = (id, content, at = "2026-12-17T00:00:00.000Z") =>
   JSON.stringify({ parentUuid: "p", message: { role: "user", content: [{ tool_use_id: id, type: "tool_result", content }] }, timestamp: at });
-const TAB = text('\n\nTab Context:\n- Executed on tabId: 7\n- Available tabs:\n  ‧ tabId 5: "b" ("http://h/b")\n  ‧ tabId 7: "急診" ("http://localhost:5000/#/er-pricing?x=1")');
+const TAB = text('\n\nTab Context:\n- Executed on tabId: 7\n- Available tabs:\n  ‧ tabId 5: "b" ("http://h/b")\n  ‧ tabId 7: "訂單" ("http://localhost:5000/#/orders?x=1")');
 const CHROME = "mcp__claude-in-chrome__computer";
 
 describe("shotsOf", () => {
   const names = new Map([["a", { name: CHROME }], ["b", { name: "mcp__claude-in-chrome__browser_batch" }], ["r", { name: "Read", file: "C:\\x\\圖 1.png" }]]);
   it("names a browser shot after its tab", () => {
     const [s] = shotsOf(result("a", [text("ok"), img, TAB]), names);
-    expect(s).toMatchObject({ id: "a#0", kind: "web", tool: "computer", caption: "#/er-pricing?x=1", type: "png" });
+    expect(s).toMatchObject({ id: "a#0", kind: "web", tool: "computer", caption: "#/orders?x=1", type: "png" });
   });
   it("names each shot of a batch after the page it was on", () => {
     const line = result("b", [text("[navigate] Navigated to http://h/#/one"), img, text("[navigate] navigated to http://h/two\n\n"), img, TAB]);
@@ -90,12 +90,12 @@ describe("scan", () => {
     const blob = `{"type":"api-request-blob","message":${JSON.stringify({ content: [{ type: "tool_result", tool_use_id: "a", content: [img] }] })}}`;
     writeFileSync(main, [use("a", CHROME), result("a", [img, TAB]), blob, use("r", "Read", { file_path: `C:\\圖\\"q".png` }), result("r", [img]), ""].join("\n"));
     const first = scan();
-    expect(first.shots).toEqual(["main:a#0:#/er-pricing?x=1", 'main:r#0:"q".png']);
+    expect(first.shots).toEqual(["main:a#0:#/orders?x=1", 'main:r#0:"q".png']);
     const at = first.offsets.get(main);
     expect(at).toBe(readFileSync(main).length);
     expect(scan(at).shots).toEqual([]);
     appendFileSync(main, `${use("c", CHROME)}\n${result("c", [img, TAB])}\n`);
-    expect(scan(at).shots).toEqual(["main:c#0:#/er-pricing?x=1"]);
+    expect(scan(at).shots).toEqual(["main:c#0:#/orders?x=1"]);
   });
   it("waits for a line still being written", () => {
     writeFileSync(main, `${use("a", CHROME)}\n${result("a", [img, TAB]).slice(0, 80)}`);
@@ -118,9 +118,9 @@ describe("scan", () => {
     const sub = subs + sep + "agent-1.jsonl";
     writeFileSync(sub, `${use("a", CHROME)}\n${result("a", [img, TAB])}\n`);
     const r = scan();
-    expect(r.shots).toEqual(["sub:a#0:#/er-pricing?x=1"]);
+    expect(r.shots).toEqual(["sub:a#0:#/orders?x=1"]);
     const at = r.offsets.get(sub);
     appendFileSync(sub, `${use("b", CHROME)}\n${result("b", [img, TAB])}\n`);
-    expect(scan(r.offsets.get(main), `${sub}=${at}`).shots).toEqual(["sub:b#0:#/er-pricing?x=1"]);
+    expect(scan(r.offsets.get(main), `${sub}=${at}`).shots).toEqual(["sub:b#0:#/orders?x=1"]);
   });
 });
