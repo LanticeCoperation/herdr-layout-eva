@@ -105,7 +105,7 @@ Palette (also in every mod's `eva.js`): ink `#0a0a0a`, deep `#160e24`, slab `#1a
 
 ## Watch out
 
-- `eva-plans` was tried in Herdr on Windows. Its sh script is tested on Linux; the macOS (`stat -f`) branch has never been run.
+- `eva-plans` was tried in Herdr on Windows. On macOS (Intel) and Linux only its tests were run, the sh script included, not the panel.
 - `stat` differs: GNU takes `-c '%.3Y %.3W %n'`, BSD (macOS) `-f '%Fm %FB %N'`. The creation time can be 0 or `-` on some Linux filesystems; the last change stands in. `window()` is null just after a start, so the platform must not be read before it is there.
 - `eva-plans` can't tell which tasks are done: plans carry no state, so 已啟動 only means it was started from the panel. A plan folder that didn't exist before shows up within 30 seconds, not at once, and Claude Code asks to trust a folder it has never opened before it takes the instruction.
 - `layout.show` on a stack child doesn't unhide the column around it: select the child, then show `panel`.
