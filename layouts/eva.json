@@ -191,6 +191,13 @@
                       }
                     },
                     {
+                      "id": "decisions",
+                      "type": "block",
+                      "content": {
+                        "mod": "eva-decisions"
+                      }
+                    },
+                    {
                       "id": "shots",
                       "type": "block",
                       "content": {
@@ -232,6 +239,19 @@
           "type": "block",
           "content": {
             "mod": "eva-plans",
+            "props": {
+              "watch": true
+            }
+          },
+          "size": {
+            "px": 0
+          }
+        },
+        {
+          "id": "decisions-watch",
+          "type": "block",
+          "content": {
+            "mod": "eva-decisions",
             "props": {
               "watch": true
             }
