@@ -21,12 +21,13 @@ const norm = (p) => p.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
 export const inside = (root, p) => norm(p) === norm(root) || norm(p).startsWith(norm(root) + "\\");
 
 // The folder the agent really works in: Herdr's own cwd is the shell's, and stays
-// behind when claude was started from (or moved to) another folder.
+// behind when claude was started from (or moved to) another folder. Only without a program's
+// folder does the shell's count: else an agent would be offered another project's plans.
 export async function foldersOf(terminal) {
   const r = await hc(["get", terminal, "--json"]);
   if (r.code !== 0) return [];
   const info = JSON.parse(r.stdout);
-  return [...new Set([info.foreground?.cwd, info.cwd].filter(Boolean))];
+  return [info.foreground?.cwd || info.cwd].filter(Boolean);
 }
 
 // Windows; scan.js does the same elsewhere. From each folder up to its drive (never the home folder or above it), the first one
