@@ -189,6 +189,13 @@
                       "content": {
                         "mod": "eva-plans"
                       }
+                    },
+                    {
+                      "id": "shots",
+                      "type": "block",
+                      "content": {
+                        "mod": "eva-shots"
+                      }
                     }
                   ]
                 }
@@ -225,6 +232,19 @@
           "type": "block",
           "content": {
             "mod": "eva-plans",
+            "props": {
+              "watch": true
+            }
+          },
+          "size": {
+            "px": 0
+          }
+        },
+        {
+          "id": "shots-watch",
+          "type": "block",
+          "content": {
+            "mod": "eva-shots",
             "props": {
               "watch": true
             }

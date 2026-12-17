@@ -135,8 +135,8 @@ export default class Tabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    // The eva-plans mod's panel isn't one of the welcome's choices: it is there when the layout has it.
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), ...(find(root, "plans") ? ["plans"] : [])];
+    // EVA's own panels aren't among the welcome's choices: they are there when the layout has them.
+    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), ...["plans", "shots"].filter(id => find(root, id))];
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
@@ -158,6 +158,7 @@ export default class Tabs extends View {
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
       .when(enabled.includes("plans"), el => el.child(panelButton("plans", "Plans", "mods/eva-plans/plans.svg")))
+      .when(enabled.includes("shots"), el => el.child(panelButton("shots", shared("eva-shots.fresh") > 0 ? `Shots ${shared("eva-shots.fresh")}` : "Shots", "mods/eva-shots/shots.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/eva-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/eva-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/eva-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

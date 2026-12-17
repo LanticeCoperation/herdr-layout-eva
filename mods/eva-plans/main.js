@@ -209,7 +209,7 @@ export default class PlanList extends View {
     return v_flex().id("plans").size_full().min_h(0).overflow_hidden().bg("#0a0a0ae0").border_1().border_color("#6b3fa0aa").text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color("#ff6a0059")
         .child(h_flex().gap(8).items_end()
-          .child(div().font_family(mincho()).font_weight(700).text_size(20).line_height(1).mb(-2).text_color(C.white).child("計画"))
+          .child(div().font_family(mincho()).font_weight(700).text_size(20).line_height(1).mb(-2).text_color(C.white).child("計畫"))
           .child(div().text_size(10).line_height(1).font_weight(700).text_color(C.orange).child("PLANS")))
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim).child(d?.root ? baseName(d.root) : "")))
       .child(v_flex().id("plans-body").flex_1().min_h(0).overflow_y_scrollbar()
