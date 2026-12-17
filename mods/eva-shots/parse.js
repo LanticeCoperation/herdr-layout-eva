@@ -106,6 +106,24 @@ export function trim(shots, most) {
   return [kept, dropped];
 }
 
+// What the person deleted, saved: a transcript read again from its start would bring it back.
+// A list of { session, before, ids }, the session touched last at the end: shots up to `before`
+// are gone (a clearing), and so are those in `ids`.
+const HIDE_SESSIONS = 50, HIDE_IDS = 300;
+const saved = (list) => (Array.isArray(list) ? list : []);
+
+/** The list with one more shot deleted ({ id }), or everything up to a time ({ before }). */
+export function hide(list, session, { id, before }) {
+  const was = saved(list).find((e) => e.session === session) ?? { session, before: 0, ids: [] };
+  const now = id === undefined ? { session, before, ids: [] } : { ...was, ids: [...was.ids, id].slice(-HIDE_IDS) };
+  return [...saved(list).filter((e) => e.session !== session), now].slice(-HIDE_SESSIONS);
+}
+
+export function isHidden(list, session, shot) {
+  const e = saved(list).find((x) => x.session === session);
+  return Boolean(e) && (shot.at <= e.before || e.ids.includes(shot.id));
+}
+
 /** Image size in a box, never over `max` times its own. */
 export function fit(size, w, h, max = 1) {
   const k = Math.min(w / size.w, h / size.h, max);

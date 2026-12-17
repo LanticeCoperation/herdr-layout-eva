@@ -1,13 +1,14 @@
 // The screenshots of the focused Claude Code session, kept in this module: every copy of the
-// mod shares it. Nothing about them goes to shared.json; image files live in data/eva-shots/<run>/
+// mod shares it. Only the ids and times of deleted ones go to shared.json; image files live in data/eva-shots/<run>/
 // and are deleted on the next start, when the layout goes, or when they drop off the list.
 import { exec, hc, home, appHome, shared, setShared, window } from "herdr";
 import * as fs from "fs/promises";
 import { Buffer } from "buffer";
-import { namesOf, offsetsOf, shotsOf, sizeOf, pickSession, trim } from "./parse.js";
+import { namesOf, offsetsOf, shotsOf, sizeOf, pickSession, trim, hide, isHidden } from "./parse.js";
 
 const KEEP = 40, SESSIONS = 3;
 export const FRESH = "eva-shots.fresh"; // new images since the panel was last on screen
+const HIDDEN = "eva-shots.hidden"; // what the person deleted
 
 export const store = { sessions: new Map(), current: null, state: "idle", error: null };
 export const current = () => store.sessions.get(store.current) ?? null;
@@ -77,6 +78,25 @@ function open(found) {
   return s;
 }
 
+function drop(s, gone, what) {
+  setShared(HIDDEN, hide(shared(HIDDEN), s.id, what));
+  s.shots = s.shots.filter((shot) => !gone.includes(shot));
+  for (const shot of gone) fs.unlink(`${appHome()}/${shot.file}`).catch(() => {});
+  publish();
+}
+
+/** Deletes one image of the shown session: Herdr's copy, never the transcript or the file it was read from. */
+export function remove(id) {
+  const s = current(), shot = s?.shots.find((x) => x.id === id);
+  if (shot) drop(s, [shot], { id });
+}
+
+/** Deletes every image a session has so far. New ones still show up. */
+export function clear(session) {
+  const s = store.sessions.get(session);
+  if (s?.shots.length) drop(s, s.shots, { before: Math.max(...s.shots.map((x) => x.at)) });
+}
+
 /** Reads what a session added since the last look. Returns how many images are new. */
 export async function look(cx, found) {
   const s = open(found), dir = `${DATA()}/${run}`, raw = `${dir}/raw`;
@@ -98,6 +118,7 @@ export async function look(cx, found) {
     for (const { data, ...shot } of shots) {
       if (s.ids.has(shot.id)) continue;
       s.ids.add(shot.id);
+      if (isHidden(shared(HIDDEN), s.id, shot)) continue;
       const bytes = Buffer.from(data, "base64"), size = sizeOf(bytes);
       if (!size?.w || !size.h) continue;
       const file = `data/eva-shots/${run}/${s.id.slice(0, 8)}-${s.ids.size}.${shot.type}`;

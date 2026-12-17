@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSy
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fit, kindOf, namesOf, offsetsOf, pickSession, shortUrl, shotsOf, sizeOf, trim } from "../mods/eva-shots/parse.js";
+import { fit, hide, isHidden, kindOf, namesOf, offsetsOf, pickSession, shortUrl, shotsOf, sizeOf, trim } from "../mods/eva-shots/parse.js";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAC0lEQVR4nGNgwAkAABsAAVJnbd0AAAAASUVORK5CYII=";
 const use = (id, name, input = {}) => JSON.stringify({ parentUuid: "p", message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] } });
@@ -59,6 +59,42 @@ describe("small parts", () => {
     expect(fit({ w: 200, h: 100 }, 100, 100)).toEqual({ w: 100, h: 50 });
     expect(fit({ w: 10, h: 10 }, 100, 100)).toEqual({ w: 10, h: 10 });
     expect(fit({ w: 10, h: 10 }, 100, 100, 2)).toEqual({ w: 20, h: 20 });
+  });
+});
+
+describe("deleted shots", () => {
+  const shot = (id, at) => ({ id, at });
+  it("hides one shot of one session", () => {
+    const list = hide(undefined, "s1", { id: "a#0" });
+    expect(isHidden(list, "s1", shot("a#0", 5))).toBe(true);
+    expect(isHidden(list, "s1", shot("a#1", 5))).toBe(false);
+    expect(isHidden(list, "s2", shot("a#0", 5))).toBe(false);
+  });
+  it("keeps earlier deletes when another is added", () => {
+    const list = hide(hide([], "s1", { id: "a" }), "s1", { id: "b" });
+    expect(["a", "b"].map((id) => isHidden(list, "s1", shot(id, 5)))).toEqual([true, true]);
+  });
+  it("clearing hides everything up to then, not what comes later", () => {
+    const list = hide(hide([], "s1", { id: "a" }), "s1", { before: 10 });
+    expect([9, 10, 11].map((at) => isHidden(list, "s1", shot(`x${at}`, at)))).toEqual([true, true, false]);
+    expect(list).toEqual([{ session: "s1", before: 10, ids: [] }]);
+  });
+  it("a delete after clearing keeps the clearing", () => {
+    const list = hide(hide([], "s1", { before: 10 }), "s1", { id: "new" });
+    expect(isHidden(list, "s1", shot("old", 3))).toBe(true);
+    expect(isHidden(list, "s1", shot("new", 20))).toBe(true);
+  });
+  it("forgets the sessions untouched the longest, and does not change its input", () => {
+    let list = [];
+    for (let i = 0; i < 50; i++) list = hide(list, `s${i}`, { id: "a" });
+    const before = JSON.stringify(list), next = hide(list, "s0", { id: "a" });
+    expect(list.map((e) => e.session)).toEqual(Array.from({ length: 50 }, (_, i) => `s${i}`));
+    expect(hide(next, "s50", { id: "a" }).map((e) => e.session)).toEqual([...Array.from({ length: 48 }, (_, i) => `s${i + 2}`), "s0", "s50"]);
+    expect(JSON.stringify(list)).toBe(before);
+  });
+  it("lives with a broken saved value", () => {
+    expect(isHidden("x", "s1", shot("a", 1))).toBe(false);
+    expect(isHidden(hide({ x: 1 }, "s1", { id: "a" }), "s1", shot("a", 1))).toBe(true);
   });
 });
 
