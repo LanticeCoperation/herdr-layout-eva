@@ -21,7 +21,7 @@
 // Task lists (Windows only): Claude Code's ~/.claude/tasks/<session id>/*.json (TaskCreate /
 // TaskUpdate) and Antigravity's last update_steps call, as { done, total, current } (taskStats).
 
-import { terminals, exec, hc, home, readTextFile, window, appHome } from "herdr";
+import { terminals, exec, home, readTextFile, window, appHome } from "herdr";
 
 const POLL = 15000;
 // A PowerShell run costs 1-2 s.
@@ -521,9 +521,12 @@ export function windowsReading(r, seen) {
 
 // Herdr 0.1.21's terminals() has no pid; herdr-core's own record has it, the program in front
 // and the title the agent set (Claude Code's daemon sessions are found by that title).
+// Through exec, not hc(): hc() has no timeout, and one `hc get` that never answered (around a
+// /exit and resume) stalled the poll loop for good, freezing every card's reading.
+const CORE_TIMEOUT = 10000;
 async function coreInfo(address) {
   try {
-    const r = await hc(["get", address, "--json"]);
+    const r = await exec("hc", ["get", address, "--json"], { timeout: CORE_TIMEOUT });
     return r.code === 0 ? JSON.parse(r.stdout) : null;
   } catch {
     return null;
