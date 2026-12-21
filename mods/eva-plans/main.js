@@ -201,8 +201,8 @@ export default class PlanList extends View {
 
   list() {
     const t = theme(), d = data(), plans = d?.plans ?? [], started = runs();
-    // Unfolded at first: the newest plan not yet finished.
-    const open = this.open ?? (plans.find((p) => !p.progress?.finished) ?? plans[0])?.path;
+    // Unfolded at first: the newest plan not yet finished; none when all are (an unfolded card isn't dimmed).
+    const open = this.open ?? plans.find((p) => !p.progress?.finished)?.path;
     const finished = plans.filter((p) => p.progress?.finished).length;
     const going = plans.filter((p) => p.progress && !p.progress.finished).length;
     const small = (id, label, act, main) => h_flex().id(id).h(22).px(8).flex_none().items_center().border(1).cursor_pointer().text_size(11).font_weight(700)
