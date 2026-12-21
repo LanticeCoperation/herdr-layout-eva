@@ -59,6 +59,7 @@ describe("rowsOf and progressOf", () => {
   it("is finished only when every row is done", () => {
     expect(progressOf([{ id: "a", state: "done" }, { id: "b", state: "done" }], null).finished).toBe(true);
     expect(progressOf([{ id: "a", state: "done" }, { id: "b", state: "test" }], null).finished).toBe(false);
+    expect(progressOf([{ id: "a", state: "done" }, { id: "b", state: "drop" }], null).finished).toBe(true);
     expect(progressOf([], { done: 2, total: 2 })).toEqual({ boxes: { done: 2, total: 2 }, finished: true });
     expect(progressOf([], null)).toBe(null);
   });

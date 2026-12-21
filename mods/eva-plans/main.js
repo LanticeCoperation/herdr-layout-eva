@@ -13,7 +13,7 @@ import { promptFor, when, baseName, STATE_LABEL } from "./parse.js";
 
 const TICK_MS = 1000, FOLDER_MS = 10000, SCAN_MS = 30000;
 
-// A plan's progress as small tags: its steps by state ("W-44 待實測", "1-31·W-29 完成"), or its boxes ("☑ 3/5").
+// A plan's progress as small tags: its steps by state ("W-44 待實測", "1-31、W-29 完成"), or its boxes ("☑ 3/5").
 // Waiting on the person (待實測) is filled; other unfinished states are outlined orange; done and paused ones grey.
 const WAIT = new Set(["doing", "test", "check", "part"]);
 function chip(id, text, state) {
@@ -28,7 +28,7 @@ function chips(p, i) {
   if (p.boxes) return [chip(`plan-box-${i}`, `☑ ${p.boxes.done}/${p.boxes.total}`, p.finished ? "done" : "doing")];
   const by = new Map();
   for (const r of p.rows) by.set(r.state, [...(by.get(r.state) ?? []), r.id]);
-  return [...by].map(([state, ids], n) => chip(`plan-st-${i}-${n}`, `${ids.join("·")} ${STATE_LABEL[state] ?? state}`, state));
+  return [...by].map(([state, ids], n) => chip(`plan-st-${i}-${n}`, `${ids.join("、")} ${STATE_LABEL[state] ?? state}`, state));
 }
 
 export default class PlanList extends View {
@@ -96,9 +96,11 @@ export default class PlanList extends View {
           dirty = false; scanned = key; scannedAt = Date.now();
           const found = folders.length ? await scan(folders) : null;
           if (!found) { arm([]); publish({ root: null, plans: [], error: null }); continue; }
-          // The tracker's folder too: marking a step done there shows at once.
+          // The tracker's folder too, so marking a step done shows at once; not when it is the project
+          // itself (a watch there fires on every save in the project): the 30 s rescan covers that.
           const { plans, dir } = await progress(found.root, await describe(found.root, found.files));
-          arm(dir && !found.dirs.includes(dir) ? [...found.dirs, dir] : found.dirs);
+          const own = dir && dir.replace(/[\\/]$/, "").toLowerCase() !== found.root.replace(/[\\/]$/, "").toLowerCase();
+          arm(own && !found.dirs.includes(dir) ? [...found.dirs, dir] : found.dirs);
           const before = known.get(found.root);
           known.set(found.root, new Set([...(before ?? []), ...plans.map((p) => p.path)]));
           publish({ root: found.root, plans, error: null });
@@ -207,7 +209,7 @@ export default class PlanList extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); act(cx); }).child(label);
     const ran = (plan, task) => started[runKey(plan.path, task)];
     const card = (plan, i) => {
-      const on = plan.path === open, finished = plan.progress?.finished;
+      const on = plan.path === open, finished = Boolean(plan.progress?.finished);
       return v_flex().id(`plan-${i}`).flex_none().border_b(1).border_color("#6b3fa055").when(on, (el) => el.bg("#6b3fa022"))
         .when(finished && !on, (el) => el.opacity(0.5))
         .child(h_flex().id(`plan-head-${i}`).relative().px(12).py(8).gap(8).items_start().cursor_pointer().hover((s) => s.bg("#6b3fa033"))

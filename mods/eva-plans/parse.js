@@ -133,9 +133,9 @@ export function boxesOf(text) {
 }
 
 // One plan's progress: its tracker rows, else its boxes. `finished` only when every row
-// that owns it is done (or every box is ticked); null when nothing says.
+// that owns it is done or cancelled (or every box is ticked); null when nothing says.
 export function progressOf(rows, boxes) {
-  if (rows?.length) return { rows, finished: rows.every((r) => r.state === "done") };
+  if (rows?.length) return { rows, finished: rows.every((r) => r.state === "done" || r.state === "drop") };
   if (boxes) return { boxes, finished: boxes.done === boxes.total };
   return null;
 }
