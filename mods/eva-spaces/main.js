@@ -20,6 +20,26 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
+// Folded: the `spaces` block is cut down to its heading, so the agents below get the room.
+// The block's own size says so (Herdr keeps it across restarts); dragging it taller unfolds.
+const HEAD = 56;
+const folded = () => {
+  const px = find(layout(), "spaces")?.size?.px;
+  return px != null && px <= HEAD + 4;
+};
+function toggleFold() {
+  if (folded()) {
+    let size = null;
+    try { size = JSON.parse(localStorage.getItem("spaces.size") ?? "null"); } catch {}
+    const ok = size && (size.px > HEAD + 4 || size.weight > 0);
+    run("layout.resize", { id: "spaces", ...(ok ? size : { weight: 0.8 }) });
+  } else {
+    const size = find(layout(), "spaces")?.size;
+    if (size) localStorage.setItem("spaces.size", JSON.stringify(size));
+    run("layout.resize", { id: "spaces", px: HEAD });
+  }
+}
+
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
 function place(s, ps) {
@@ -547,7 +567,9 @@ export default class Spaces extends View {
   render() {
     const t = theme();
     const collapsed = narrow();
+    const shut = folded();
     const list = this.grouped(t, collapsed);
+    const current = spaces().find(p => p.active);
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = spaces().find(p => p.active)?.id;
     if (active !== this.revealed || this.activeAt !== this.revealedAt) {
@@ -562,20 +584,26 @@ export default class Spaces extends View {
         this.width = width;
         cx.notify();
       })
-      .child(h_flex().relative().h(collapsed ? 31 : 56).pl(14).pr(10).pt(collapsed ? 0 : 10).pb(collapsed ? 0 : 10).gap(8)
-        .items_end().text_color(C.dim)
+      // The heading folds the list (click anywhere on it but +).
+      .child(h_flex().id("spaces-fold").relative().flex_none().h(collapsed ? 31 : HEAD).pl(14).pr(10).pt(collapsed ? 0 : 10).pb(collapsed ? 0 : 10).gap(8)
+        .items_end().text_color(C.dim).cursor_pointer()
+        .tooltip(shut ? "展開 SPACES" : "摺疊 SPACES，讓 AGENTS 有更多空間")
+        .on_click(() => toggleFold())
         .when(collapsed, el => el.pl(0).pr(0).items_center().justify_center())
         .when(!collapsed, el => el
           .child(div().font_family(mincho()).font_weight(700).text_size(30).line_height(1).mb(-2).text_color(C.white).child("作業区画"))
           .child(div().text_size(10.5).line_height(1).font_weight(700).text_color(C.orange).child("SPACES"))
+          .child(svg(`mods/workspace-chrome/chevron-${shut ? "right" : "down"}.svg`).size(11).flex_none().mb(1).text_color(C.orange))
           .child(div().absolute().left(14).right(14).bottom(4).h(10).child(line([[0, 9], [this.width - 46, 9], [this.width - 30, 0]], C.orange)))
-          .child(div().flex_1()))
+          // Folded, the heading still says where you are.
+          .child(div().flex_1().min_w(0).truncate().text_right().font_weight(700).text_size(11).line_height(1).mb(1)
+            .text_color(C.muted).when(shut && Boolean(current), el => el.child(current.name.toUpperCase()))))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().text_color(C.orange).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14))))
-      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+          .on_click((_e, cx) => { cx.stop_propagation(); run("space.new"); }).child(svg("mods/workspace-chrome/plus.svg").size(14))))
+      .when(!shut, el => el.child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
-        .children(list));
+        .children(list)));
   }
 }
