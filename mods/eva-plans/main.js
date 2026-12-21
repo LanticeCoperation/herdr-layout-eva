@@ -13,7 +13,7 @@ import { promptFor, when, baseName, STATE_LABEL } from "./parse.js";
 
 const TICK_MS = 1000, FOLDER_MS = 10000, SCAN_MS = 30000;
 
-// A plan's progress as small tags: its steps by state ("W-44 待實測", "1-31、W-29 完成"), or its boxes ("☑ 3/5").
+// A plan's progress as small tags: its own state line ("完成 12/21"), else its steps by state ("W-44 待實測", "1-31、W-29 完成"), or its boxes ("☑ 3/5").
 // Waiting on the person (待實測) is filled; other unfinished states are outlined orange; done and paused ones grey.
 const WAIT = new Set(["doing", "test", "check", "part"]);
 function chip(id, text, state) {
@@ -25,6 +25,7 @@ function chip(id, text, state) {
     .child(text);
 }
 function chips(p, i) {
+  if (p.line) return [chip(`plan-line-${i}`, `${STATE_LABEL[p.line.state] ?? p.line.state}${p.line.date ? ` ${p.line.date}` : ""}`, p.line.state)];
   if (p.boxes) return [chip(`plan-box-${i}`, `☑ ${p.boxes.done}/${p.boxes.total}`, p.finished ? "done" : "doing")];
   const by = new Map();
   for (const r of p.rows) by.set(r.state, [...(by.get(r.state) ?? []), r.id]);

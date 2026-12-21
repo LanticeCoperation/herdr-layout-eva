@@ -31,7 +31,8 @@ describe("promptFor", () => {
     for (const task of [null, { id: "T1", title: "後端" }]) {
       const s = promptFor("specs\\2026-12-16-x.md", task);
       expect(s).toContain("specs/2026-12-16-x.md");
-      expect(s).not.toMatch(/["'`\n]/);
+      expect(s).not.toMatch(/["'`\n<>|&$]/);
+      expect(s).toContain("狀態：✅ 完成");
     }
   });
   it("names the one task", () => expect(promptFor("a.md", { id: "T1", title: "後端" })).toContain("任務 T1（後端）"));

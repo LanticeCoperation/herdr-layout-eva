@@ -1,6 +1,6 @@
 // Finding plans on disk and the state the copies share.
 import { exec, hc, home, readTextFile, shared, setShared, agents, settings, window } from "herdr";
-import { titleOf, tasksOf, baseName, boxesOf, trackOf, stepsIn, rowsOf, progressOf, joinPath } from "./parse.js";
+import { titleOf, tasksOf, baseName, boxesOf, stateLine, trackOf, stepsIn, rowsOf, progressOf, joinPath } from "./parse.js";
 import { SCAN_SH, parseScan } from "./scan.js";
 
 export const DATA = "eva-plans.data"; // { root, terminal, plans: [{ path, rel, title, mtime, tasks }], error }
@@ -72,14 +72,14 @@ export async function scan(folders) {
   return { root: found.root, dirs: list(found.dirs), files: list(found.files) };
 }
 
-const read = new Map(); // path -> { mtime, title, tasks, boxes }
+const read = new Map(); // path -> { mtime, title, tasks, boxes, line }
 export async function describe(root, files) {
   const out = [];
   for (const f of files) {
     let known = read.get(f.path);
     if (known?.mtime !== f.mtime) {
       const text = await readTextFile(f.path).catch(() => null);
-      known = { mtime: f.mtime, title: text ? titleOf(text, f.path) : baseName(f.path), tasks: text ? tasksOf(text) : [], boxes: text ? boxesOf(text) : null };
+      known = { mtime: f.mtime, title: text ? titleOf(text, f.path) : baseName(f.path), tasks: text ? tasksOf(text) : [], boxes: text ? boxesOf(text) : null, line: text ? stateLine(text) : null };
       if (text) read.set(f.path, known);
     }
     out.push({ path: f.path, rel: f.path.slice(root.replace(/\\$/, "").length + 1), born: f.born, ...known });
@@ -117,7 +117,7 @@ export async function progress(root, plans) {
       named = { key, at: Date.now(), map };
     }
   }
-  const list = plans.map((p) => ({ ...p, progress: progressOf(track ? rowsOf(track, named.map, p.path) : [], p.boxes) }));
+  const list = plans.map((p) => ({ ...p, progress: progressOf(track ? rowsOf(track, named.map, p.path) : [], p.boxes, p.line) }));
   return { plans: list, dir: at ? at.replace(/[\\/][^\\/]+$/, "") : null };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxesOf, joinPath, progressOf, rowsOf, stepsIn, trackOf } from "../mods/eva-plans/parse.js";
+import { boxesOf, joinPath, progressOf, rowsOf, stateLine, stepsIn, trackOf } from "../mods/eva-plans/parse.js";
 
 // A made-up 執行計畫.md: decision log rows (dated), step rows, a struck-out old state.
 const TRACKER = [
@@ -82,5 +82,26 @@ describe("joinPath", () => {
   });
   it("refuses a link out of the project", () => {
     expect(joinPath("D:\\p\\00", "../../other/x.md", "D:\\p")).toBe(null);
+  });
+});
+
+describe("stateLine", () => {
+  const plan = (line) => `# 匯出\n\n${line}\n\n## 1. 目標\n\n> 狀態：✅ 完成`;
+  it("reads the state line under the title", () => {
+    expect(stateLine(plan("> 狀態：✅ 完成（2026-01-06）"))).toEqual({ state: "done", date: "1/6" });
+    expect(stateLine(plan("> 狀態：🔄 **程式完成、待使用者實測**"))).toEqual({ state: "test", date: null });
+    expect(stateLine(plan("> 狀態：~~⏸ 暫停~~ 🔄 進行中"))).toEqual({ state: "doing", date: null });
+    expect(stateLine(plan("- 狀態：已實作（2026-01-02）"))).toEqual({ state: "done", date: "1/2" });
+    expect(stateLine(plan("狀態：⏳ 暫緩"))).toEqual({ state: "hold", date: null });
+  });
+  it("ignores lines that say nothing about progress, and lines past the first section", () => {
+    expect(stateLine(plan("> 狀態：使用者已同意範圍（2026-01-05）"))).toBe(null);
+    expect(stateLine(plan("**Status:** Approved"))).toBe(null);
+    expect(stateLine("# 匯出\n\n## 1. 目標\n\n> 狀態：✅ 完成")).toBe(null);
+  });
+  it("wins over tracker rows and boxes", () => {
+    const line = { state: "test", date: null };
+    expect(progressOf([{ id: "W-1", state: "done" }], { done: 1, total: 1 }, line)).toEqual({ line, finished: false });
+    expect(progressOf([], null, { state: "drop", date: null }).finished).toBe(true);
   });
 });

@@ -118,6 +118,33 @@ export function joinPath(dir, rel, root) {
   return norm(path).startsWith(norm(root) + "/") ? path : null;
 }
 
+// The plan's own state line, under its title (before the first ## section):
+//   > 狀態：✅ 完成（2026-12-21）      > 狀態：🔄 待實測      狀態：已完成（2026-12-15 驗收）
+// Only a value that starts with a mark or a state word counts: plans also carry lines like
+// "狀態：使用者已同意升級" or "Status: Approved" that say nothing about progress.
+const WORDS = [
+  [/^(待使用者實測|待實測)/, "test"], [/^(已完成|完成|已實作|已結案|結案)/, "done"], [/^進行中/, "doing"],
+  [/^待驗證/, "check"], [/^部分/, "part"], [/^(未開始|待開始)/, "todo"], [/^(暫緩|暫停)/, "hold"], [/^(取消|不做)/, "drop"],
+];
+export function stateLine(text) {
+  for (const line of text.split(/\r?\n/)) {
+    if (/^##\s/.test(line)) break;
+    const m = /^\s*(?:>\s*)?(?:[-*]\s+)?\**狀態\**\s*[：:]\s*(.+)$/.exec(line);
+    if (!m) continue;
+    const value = m[1].replace(/[`*]/g, "").trim();
+    const mark = /^(?:~~[^~]*~~\s*)*(✅|🔄|🧪|🟡|⏳|⏸️?|❌)\s*(.*)$/u.exec(value);
+    const rest = mark ? mark[2] : value;
+    let state = mark ? MARKS[mark[1].replace("\uFE0F", "")] : WORDS.find(([re]) => re.test(rest))?.[1];
+    if (!state) continue;
+    // The same reading as a tracker row's.
+    if (state === "doing" && /待(使用者)?實測/.test(rest)) state = "test";
+    if (state === "todo" && /暫緩|暫停/.test(rest)) state = "hold";
+    const date = /(\d{4})-(\d{2})-(\d{2})/.exec(rest);
+    return { state, date: date ? `${Number(date[2])}/${Number(date[3])}` : null };
+  }
+  return null;
+}
+
 // A plan's own check boxes: { done, total }, or null without any or with none ticked: most
 // plans are carried out without ticking them (superpowers keeps its own to-do list), so
 // "0 of 236" would only say nobody ticked.
@@ -132,9 +159,10 @@ export function boxesOf(text) {
   return done ? { done, total } : null;
 }
 
-// One plan's progress: its tracker rows, else its boxes. `finished` only when every row
+// One plan's progress: its own state line, else its tracker rows, else its boxes. `finished` only when every row
 // that owns it is done or cancelled (or every box is ticked); null when nothing says.
-export function progressOf(rows, boxes) {
+export function progressOf(rows, boxes, line = null) {
+  if (line) return { line, finished: line.state === "done" || line.state === "drop" };
   if (rows?.length) return { rows, finished: rows.every((r) => r.state === "done" || r.state === "drop") };
   if (boxes) return { boxes, finished: boxes.done === boxes.total };
   return null;
@@ -144,9 +172,11 @@ export function progressOf(rows, boxes) {
 export function promptFor(rel, task) {
   const file = rel.replace(/\\/g, "/");
   const guard = "開始前先看 git 狀態，若有其他人進行中的修改，不要覆蓋，先告訴我。文件寫明要由我確認或決定的事，停下來問我。";
+  // The plan's state line is what the PLANS panel reads: the agent keeps it current.
+  const state = "計劃書標題下方的狀態行（引言行「狀態：…」，沒有就在標題下一行新增）：開始時改成「狀態：🔄 進行中」；全部做完並驗證後改成「狀態：✅ 完成（今天日期）」；做完但要等我實測時改成「狀態：🔄 待實測」；只做了部分就維持「狀態：🔄 進行中」。";
   if (task)
-    return `請執行計劃書 ${file} 的任務 ${task.id}（${task.title}），只做這一項。先讀完整份計劃書；相依的任務若還沒完成，先告訴我。${guard}完成後依計劃書的驗收條件驗證並回報。`;
-  return `請執行計劃書 ${file}。先讀完整份計劃書，確認哪些任務已經完成，再依任務清單的順序做剩下的任務。${guard}每完成一項就依驗收條件驗證並回報。`;
+    return `請執行計劃書 ${file} 的任務 ${task.id}（${task.title}），只做這一項。先讀完整份計劃書；相依的任務若還沒完成，先告訴我。${guard}${state}完成後依計劃書的驗收條件驗證並回報。`;
+  return `請執行計劃書 ${file}。先讀完整份計劃書，確認哪些任務已經完成，再依任務清單的順序做剩下的任務。${guard}${state}每完成一項就依驗收條件驗證並回報。`;
 }
 
 export function when(ms, now = Date.now()) {

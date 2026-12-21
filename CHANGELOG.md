@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A plan file can say how far it got itself: a `> 狀態：✅ 完成（2026-01-06）` line under its title (also 🔄 進行中, 🔄 待實測, ⏸ 暫緩 and the like) comes before the tracker rows on its card, and a plan started from the Plans panel is asked to keep that line current.
 - The Plans panel shows how far each plan got, from the project's `執行計畫.md`: tags with its step ids and their state (完成, 進行中, 待實測, 待驗證, 部分, 未開始, 暫緩), also for plans a design document maps to steps, or `☑ done/total` for plans with ticked check boxes. Finished plans are dimmed, the newest unfinished one is unfolded first, and the header counts 未完 and 完成.
 - A click on the 作業区画 SPACES title folds the spaces list down to its title row, which then names the active space, so the agents list gets the room. Another click unfolds it to its earlier size; the fold is kept across restarts.
 - A Pending panel (`eva-decisions`, the `PENDING` button between `PLANS` and `SHOTS`, with the number of items) lists what a project's `待決定清單.md` still leaves for the person to decide, grouped by the file's own headings. It reads the list on every checked-out git worktree and marks items that only another branch has, or that another branch decided or changed. An item unfolds to its columns and buttons for the documents it links to; `交給 agent` starts a new Claude Code or Antigravity in that worktree, which reports where things are and waits for a decision before changing anything.
