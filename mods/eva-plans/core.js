@@ -1,6 +1,6 @@
 // Finding plans on disk and the state the copies share.
 import { exec, hc, home, readTextFile, shared, setShared, agents, settings, window } from "herdr";
-import { titleOf, tasksOf, baseName } from "./parse.js";
+import { titleOf, tasksOf, baseName, boxesOf, trackOf, stepsIn, rowsOf, progressOf, joinPath } from "./parse.js";
 import { SCAN_SH, parseScan } from "./scan.js";
 
 export const DATA = "eva-plans.data"; // { root, terminal, plans: [{ path, rel, title, mtime, tasks }], error }
@@ -72,19 +72,53 @@ export async function scan(folders) {
   return { root: found.root, dirs: list(found.dirs), files: list(found.files) };
 }
 
-const read = new Map(); // path -> { mtime, title, tasks }
+const read = new Map(); // path -> { mtime, title, tasks, boxes }
 export async function describe(root, files) {
   const out = [];
   for (const f of files) {
     let known = read.get(f.path);
     if (known?.mtime !== f.mtime) {
       const text = await readTextFile(f.path).catch(() => null);
-      known = { mtime: f.mtime, title: text ? titleOf(text, f.path) : baseName(f.path), tasks: text ? tasksOf(text) : [] };
+      known = { mtime: f.mtime, title: text ? titleOf(text, f.path) : baseName(f.path), tasks: text ? tasksOf(text) : [], boxes: text ? boxesOf(text) : null };
       if (text) read.set(f.path, known);
     }
     out.push({ path: f.path, rel: f.path.slice(root.replace(/\\$/, "").length + 1), born: f.born, ...known });
   }
   return out;
+}
+
+// The project's 執行計畫.md: at its root or in 00-專案管理/.
+export const trackerPaths = (root) => {
+  const sep = root.includes("\\") ? "\\" : "/", base = root.replace(/[\\/]$/, "");
+  return [`${base}${sep}00-專案管理${sep}執行計畫.md`, `${base}${sep}執行計畫.md`];
+};
+const NAMED_MS = 5 * 60000;
+let named = { key: "", at: 0, map: {} }; // other documents' plan -> step ids; they rarely change
+// Each plan's progress, read fresh on every scan (the tracker changes without the plans changing).
+// Returns the tracker's folder too, so a change there is noticed.
+export async function progress(root, plans) {
+  let track = null, at = null;
+  for (const p of trackerPaths(root)) {
+    const text = await readTextFile(p).catch(() => null);
+    if (text) { track = trackOf(text); at = p; break; }
+  }
+  if (track) {
+    const dir = at.replace(/[\\/][^\\/]+$/, "");
+    const key = `${at}\n${JSON.stringify(track.steps)}\n${track.docs.join("\n")}`;
+    if (named.key !== key || Date.now() - named.at > NAMED_MS) {
+      const map = {};
+      for (const doc of track.docs.slice(0, 120)) {
+        const path = joinPath(dir, doc, root);
+        const text = path ? await readTextFile(path).catch(() => null) : null;
+        if (!text) continue;
+        for (const [plan, ids] of Object.entries(stepsIn(text, track.steps)))
+          for (const id of ids) if (!(map[plan] ??= []).includes(id)) map[plan].push(id);
+      }
+      named = { key, at: Date.now(), map };
+    }
+  }
+  const list = plans.map((p) => ({ ...p, progress: progressOf(track ? rowsOf(track, named.map, p.path) : [], p.boxes) }));
+  return { plans: list, dir: at ? at.replace(/[\\/][^\\/]+$/, "") : null };
 }
 
 // Local agents at work inside this project right now.

@@ -35,6 +35,111 @@ export function tasksOf(text) {
   return out;
 }
 
+// How far a plan got, from the project's 執行計畫.md. A step row is
+//   | W-7 | ✅ 2026-12-01 **完成** — what it did ([spec](../specs/2026-12-01-x.md)) … |
+// with an id, then a cell starting with a mark (an old one struck out, ~~⏸ …~~, comes first).
+// It belongs to the first dated plan it links: later links are only context. Rows whose
+// first cell is a date (decision logs) or without a mark don't count.
+const MARKS = { "✅": "done", "🔄": "doing", "🧪": "check", "🟡": "part", "⏳": "todo", "⏸": "hold", "❌": "drop" };
+export const STATE_LABEL = { done: "完成", doing: "進行中", test: "待實測", check: "待驗證", part: "部分", todo: "未開始", hold: "暫緩", drop: "取消" };
+const STEP_ROW = /^\|\s*([A-Za-z0-9][A-Za-z0-9.-]*)\s*\|\s*(?:~~[^~]*~~\s*)*(✅|🔄|🧪|🟡|⏳|⏸️?|❌)([^|]*)(.*)$/u;
+const LINK = /\]\(([^)\s]+)\)/g;
+const isPlan = (file) => /^\d{4}-\d{2}-\d{2}-.+\.md$/i.test(file);
+const target = (t) => {
+  let file = t.split("#")[0];
+  try { file = decodeURI(file); } catch { /* keep it as written */ }
+  return file;
+};
+// The first dated plan a piece of text links, by file name in lower case.
+function firstPlan(text) {
+  for (const [, t] of text.matchAll(LINK)) {
+    const file = baseName(target(t));
+    if (isPlan(file)) return file.toLowerCase();
+  }
+  return null;
+}
+
+/** { steps: { id: state }, plans: { plan: [ids] }, docs: [other .md files it links, as written] } */
+export function trackOf(text) {
+  const steps = {}, plans = {}, docs = new Set();
+  for (const line of text.split(/\r?\n/)) {
+    for (const [, t] of line.matchAll(LINK)) {
+      const file = target(t);
+      if (/\.md$/i.test(file) && !isPlan(baseName(file)) && !/^[a-z]+:/i.test(file)) docs.add(file);
+    }
+    const m = STEP_ROW.exec(line);
+    if (!m || /^\d{4}-\d{2}-\d{2}$/.test(m[1])) continue;
+    let state = MARKS[m[2].replace("\uFE0F", "")];
+    if (state === "doing" && /待(使用者)?實測/.test(m[3])) state = "test";
+    if (state === "todo" && /暫緩|暫停/.test(m[3])) state = "hold";
+    steps[m[1]] = state;
+    const plan = firstPlan(m[3] + m[4]);
+    if (plan) (plans[plan] ??= []).push(m[1]);
+  }
+  return { steps, plans, docs: [...docs] };
+}
+
+// Another document's table that names the steps of each plan, like a design document's
+//   | P2 後端 | … | 1-28、W-28 | [P2 spec](../specs/2026-12-12-p2.md)：已實作 |
+// A cell of only known step ids, then a later cell linking a dated plan.
+export function stepsIn(text, steps) {
+  const out = {};
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.startsWith("|")) continue;
+    const cells = line.split("|").slice(1, -1).map((c) => c.trim());
+    for (let i = 0; i < cells.length; i++) {
+      const ids = cells[i].replace(/[`*]/g, "").split(/\s*[、,，/]\s*|\s+/).filter(Boolean);
+      if (!ids.length || !ids.every((id) => id in steps)) continue;
+      const plan = firstPlan(cells.slice(i + 1).join("|"));
+      if (plan) for (const id of ids) if (!(out[plan] ??= []).includes(id)) out[plan].push(id);
+      break;
+    }
+  }
+  return out;
+}
+
+// A plan's step rows: those that link it first, else those another document names for it.
+export function rowsOf(track, named, file) {
+  const plan = baseName(file).toLowerCase();
+  const ids = track?.plans[plan] ?? named?.[plan] ?? [];
+  return ids.map((id) => ({ id, state: track.steps[id] }));
+}
+
+// `rel` (a link, / separated) from folder `dir`, in dir's own separator; null if it climbs out of `root`.
+export function joinPath(dir, rel, root) {
+  const sep = dir.includes("\\") ? "\\" : "/";
+  const parts = dir.split(/[\\/]+/);
+  for (const part of rel.split(/[\\/]+/)) {
+    if (part === "..") parts.pop();
+    else if (part && part !== ".") parts.push(part);
+  }
+  const path = parts.join(sep);
+  const norm = (p) => p.replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
+  return norm(path).startsWith(norm(root) + "/") ? path : null;
+}
+
+// A plan's own check boxes: { done, total }, or null without any or with none ticked: most
+// plans are carried out without ticking them (superpowers keeps its own to-do list), so
+// "0 of 236" would only say nobody ticked.
+export function boxesOf(text) {
+  let done = 0, total = 0;
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*[-*]\s+\[([ xX])\]/.exec(line);
+    if (!m) continue;
+    total++;
+    if (m[1] !== " ") done++;
+  }
+  return done ? { done, total } : null;
+}
+
+// One plan's progress: its tracker rows, else its boxes. `finished` only when every row
+// that owns it is done (or every box is ticked); null when nothing says.
+export function progressOf(rows, boxes) {
+  if (rows?.length) return { rows, finished: rows.every((r) => r.state === "done") };
+  if (boxes) return { boxes, finished: boxes.done === boxes.total };
+  return null;
+}
+
 // One line, no quotes or backticks: it travels through a shell's command line.
 export function promptFor(rel, task) {
   const file = rel.replace(/\\/g, "/");

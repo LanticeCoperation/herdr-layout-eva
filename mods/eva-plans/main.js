@@ -8,10 +8,28 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { theme, props, checking, watchFolder, readTextFile, focused, spaces, window, run, notify, nextCommand, openOverlay, closeOverlay, setShared } from "herdr";
 import { C, mincho } from "./eva.js";
-import { DATA, data, runs, runKey, markRun, foldersOf, scan, describe, busyIn } from "./core.js";
-import { promptFor, when, baseName } from "./parse.js";
+import { DATA, data, runs, runKey, markRun, foldersOf, scan, describe, progress, busyIn } from "./core.js";
+import { promptFor, when, baseName, STATE_LABEL } from "./parse.js";
 
 const TICK_MS = 1000, FOLDER_MS = 10000, SCAN_MS = 30000;
+
+// A plan's progress as small tags: its steps by state ("W-44 待實測", "1-31·W-29 完成"), or its boxes ("☑ 3/5").
+// Waiting on the person (待實測) is filled; other unfinished states are outlined orange; done and paused ones grey.
+const WAIT = new Set(["doing", "test", "check", "part"]);
+function chip(id, text, state) {
+  const wait = WAIT.has(state), fill = state === "test";
+  return div().id(id).h(18).px(6).flex().items_center().border(1).text_size(10.5).font_weight(700)
+    .border_color(wait ? C.orange : C.dim).bg(fill ? C.orange : "#00000000")
+    .text_color(fill ? C.ink : wait ? C.orange : state === "done" ? C.lilac : C.dim)
+    .when(state === "drop", (el) => el.line_through())
+    .child(text);
+}
+function chips(p, i) {
+  if (p.boxes) return [chip(`plan-box-${i}`, `☑ ${p.boxes.done}/${p.boxes.total}`, p.finished ? "done" : "doing")];
+  const by = new Map();
+  for (const r of p.rows) by.set(r.state, [...(by.get(r.state) ?? []), r.id]);
+  return [...by].map(([state, ids], n) => chip(`plan-st-${i}-${n}`, `${ids.join("·")} ${STATE_LABEL[state] ?? state}`, state));
+}
 
 export default class PlanList extends View {
   init(_p, cx) {
@@ -78,8 +96,9 @@ export default class PlanList extends View {
           dirty = false; scanned = key; scannedAt = Date.now();
           const found = folders.length ? await scan(folders) : null;
           if (!found) { arm([]); publish({ root: null, plans: [], error: null }); continue; }
-          arm(found.dirs);
-          const plans = await describe(found.root, found.files);
+          // The tracker's folder too: marking a step done there shows at once.
+          const { plans, dir } = await progress(found.root, await describe(found.root, found.files));
+          arm(dir && !found.dirs.includes(dir) ? [...found.dirs, dir] : found.dirs);
           const before = known.get(found.root);
           known.set(found.root, new Set([...(before ?? []), ...plans.map((p) => p.path)]));
           publish({ root: found.root, plans, error: null });
@@ -179,19 +198,24 @@ export default class PlanList extends View {
 
   list() {
     const t = theme(), d = data(), plans = d?.plans ?? [], started = runs();
-    const open = this.open ?? plans[0]?.path;
+    // Unfolded at first: the newest plan not yet finished.
+    const open = this.open ?? (plans.find((p) => !p.progress?.finished) ?? plans[0])?.path;
+    const finished = plans.filter((p) => p.progress?.finished).length;
+    const going = plans.filter((p) => p.progress && !p.progress.finished).length;
     const small = (id, label, act, main) => h_flex().id(id).h(22).px(8).flex_none().items_center().border(1).cursor_pointer().text_size(11).font_weight(700)
       .border_color(main ? C.orange : C.purple).text_color(main ? C.orange : t.muted).hover((s) => s.bg(main ? "#ff6a0033" : "#6b3fa033"))
       .on_click((_e, cx) => { cx.stop_propagation(); act(cx); }).child(label);
     const ran = (plan, task) => started[runKey(plan.path, task)];
     const card = (plan, i) => {
-      const on = plan.path === open;
+      const on = plan.path === open, finished = plan.progress?.finished;
       return v_flex().id(`plan-${i}`).flex_none().border_b(1).border_color("#6b3fa055").when(on, (el) => el.bg("#6b3fa022"))
+        .when(finished && !on, (el) => el.opacity(0.5))
         .child(h_flex().id(`plan-head-${i}`).relative().px(12).py(8).gap(8).items_start().cursor_pointer().hover((s) => s.bg("#6b3fa033"))
           .on_click((_e, cx) => { this.open = on ? "" : plan.path; cx.notify(); })
           .when(on, (el) => el.child(div().absolute().left(0).top(0).bottom(0).w(3).bg(C.orange)))
           .child(v_flex().flex_1().min_w(0).gap(3)
             .child(div().when(!on, (el) => el.truncate()).text_color(on ? C.white : t.foreground).font_weight(on ? 700 : 500).child(plan.title))
+            .when(Boolean(plan.progress), (el) => el.child(h_flex().flex_wrap().gap(4).children(chips(plan.progress, i))))
             .child(h_flex().gap(8).text_size(11).text_color(t.dim)
               .child(when(plan.mtime))
               .child(plan.tasks.length ? `${plan.tasks.length} 項任務` : "沒有任務清單")
@@ -211,7 +235,10 @@ export default class PlanList extends View {
         .child(h_flex().gap(8).items_end()
           .child(div().font_family(mincho()).font_weight(700).text_size(20).line_height(1).mb(-2).text_color(C.white).child("計畫"))
           .child(div().text_size(10).line_height(1).font_weight(700).text_color(C.orange).child("PLANS")))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim).child(d?.root ? baseName(d.root) : "")))
+        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim).child(d?.root ? baseName(d.root) : ""))
+        .when(finished + going > 0, (el) => el.child(h_flex().flex_none().gap(6).text_size(11).font_weight(700)
+          .child(div().text_color(C.orange).child(`未完 ${going}`))
+          .child(div().text_color(C.dim).child(`完成 ${finished}`)))))
       .child(v_flex().id("plans-body").flex_1().min_h(0).overflow_y_scrollbar()
         .when(Boolean(d?.error), (el) => el.child(div().p(12).text_size(12).text_color(C.orange).child(d?.error ?? "")))
         .when(!plans.length && !d?.error, (el) => el.child(div().p(12).text_size(12).text_color(t.dim)
